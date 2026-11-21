@@ -133,8 +133,8 @@ enum StoreRanking {
 	/// Words that only tell versions or copies apart: "Instagram v350 Plus" and "انستا بلس" are Instagram.
 	private static let _noiseWords: Set<String> = [
 		"ipa", "ios", "iphone", "plus", "tweak", "tweaked", "mod", "modded", "hack", "hacked", "premium",
-		"vip", "unlocked", "lrd", "rocket", "beta", "new", "latest", "update", "updated", "official", "app",
-		"free", "for", "the", "version",
+		"vip", "unlocked", "lrd", "rocket", "beta", "latest", "update", "updated", "official", "app",
+		"for", "version",
 		"بلس", "مهكر", "معدل", "مطور", "الذهبي", "ذهبي", "جديد", "الجديد", "الجديده", "نسخه", "النسخه",
 		"اصدار", "الاصدار", "اخر", "مدفوع", "مجاني", "تطبيق",
 	]
@@ -356,7 +356,7 @@ enum StoreRanking {
 		f("word", [.productivity], ["microsoft word", "word"], ["com.microsoft.Office.Word"]),
 		f("excel", [.productivity], ["microsoft excel", "excel"], ["com.microsoft.Office.Excel"]),
 		f("powerpoint", [.productivity], ["microsoft powerpoint", "powerpoint"], ["com.microsoft.Office.Powerpoint"]),
-		f("office", [.productivity], ["microsoft 365", "microsoft office", "office"]),
+		f("office", [.productivity], ["microsoft office", "office"]),
 		f("googledocs", [.productivity], ["google docs"]),
 		f("googlesheets", [.productivity], ["google sheets"]),
 		f("notion", [.productivity], ["notion"], ["notion.id"]),
@@ -384,7 +384,7 @@ enum StoreRanking {
 		f("webex", [.business], ["webex"]),
 
 		// Islamic
-		f("quran", [.islamic], ["quran", "the holy quran", "القران", "القران الكريم"]),
+		f("quran", [.islamic], ["quran", "holy quran", "the holy quran", "القران", "القران الكريم"]),
 		f("muslimpro", [.islamic], ["muslim pro"]),
 		f("athan", [.islamic], ["athan", "athan pro", "الاذان"]),
 		f("quranmajeed", [.islamic], ["quran majeed"]),
