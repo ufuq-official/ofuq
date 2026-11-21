@@ -15975,19 +15975,19 @@
         }
       }
     },
-    "Apps installed from the store or shared to Ofuq get a bundle ID that is not on your iPhone yet: the original one, or the original with a number added (1, 2, 3…), so each install is a new copy. Turn this off to update an app that is already installed." : {
+    "Apps installed from the store or shared to Ofuq get a bundle ID that is not on your iPhone yet: the original one, or the original with a dot and a number added (.1, .2, .3…), so each install is a new copy. Turn this off to update an app that is already installed." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "التطبيقات اللي تثبّتها من المتجر أو تشاركها إلى أفق تاخذ معرّف (Bundle ID) غير موجود على الآيفون: المعرّف الأصلي إذا كان فاضي، أو الأصلي مع رقم (1، 2، 3…)، فكل تثبيت يصير نسخة جديدة. طفّي هذا الخيار إذا تريد تحدّث تطبيق مثبّت."
+            "value" : "التطبيقات اللي تثبّتها من المتجر أو تشاركها إلى أفق تاخذ معرّف (Bundle ID) غير موجود على الآيفون: المعرّف الأصلي إذا كان فاضي، أو الأصلي مع نقطة ورقم (.1، .2، .3…)، فكل تثبيت يصير نسخة جديدة. طفّي هذا الخيار إذا تريد تحدّث تطبيق مثبّت."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apps installed from the store or shared to Ofuq get a bundle ID that is not on your iPhone yet: the original one, or the original with a number added (1, 2, 3…), so each install is a new copy. Turn this off to update an app that is already installed."
+            "value" : "Apps installed from the store or shared to Ofuq get a bundle ID that is not on your iPhone yet: the original one, or the original with a dot and a number added (.1, .2, .3…), so each install is a new copy. Turn this off to update an app that is already installed."
           }
         }
       }

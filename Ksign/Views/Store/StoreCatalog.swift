@@ -23,6 +23,10 @@ struct StoreApp: Identifiable, Hashable {
 	var isFeatured: Bool
 	/// What the search looks at (see StoreSearch). Built once, off the main thread.
 	let search: StoreSearch.Fields
+	/// The name without version numbers and copy words (see StoreRanking.baseName).
+	let baseName: String
+	/// The well-known app this is a copy of (see StoreRanking), if any.
+	let family: String?
 
 	init(
 		source: ASRepository,
@@ -41,6 +45,9 @@ struct StoreApp: Identifiable, Hashable {
 			source: source,
 			categories: classification.categories.map(\.title)
 		)
+		let baseName = StoreRanking.baseName(app.currentName)
+		self.baseName = baseName
+		self.family = StoreRanking.familyKey(bundleID: app.id, base: baseName)
 	}
 
 	var id: String { app.currentUniqueId }
@@ -275,11 +282,20 @@ enum StoreCategory: String, CaseIterable, Identifiable, Hashable {
 			rawValues.append(raw)
 		}
 
+		// 0. A well-known app (CapCut, Yacine TV, PUBG…) is always in its own categories, first.
+		let family = StoreRanking.family(for: app)
+		if let family {
+			for category in family.categories {
+				add(category)
+			}
+			isGame = family.isGame
+		}
+
 		for raw in rawValues {
 			if let category = _sourceCategories[raw] {
 				add(category)
-				if category.isGame { isGame = true }
-			} else if _gameWords.contains(raw) {
+				if category.isGame, family == nil { isGame = true }
+			} else if _gameWords.contains(raw), family == nil {
 				isGame = true
 			}
 		}
@@ -297,7 +313,7 @@ enum StoreCategory: String, CaseIterable, Identifiable, Hashable {
 			return keywords.parts.contains { text.contains($0) }
 		}
 
-		if !isGame, matches(_gameHints) {
+		if !isGame, family == nil, matches(_gameHints) {
 			isGame = true
 		}
 
@@ -545,7 +561,10 @@ final class StoreCatalog: ObservableObject {
 	/// Built with the rest of the catalog, so screens never filter thousands of apps while drawing.
 	private(set) var topApps: [StoreApp] = []
 	private(set) var topGames: [StoreApp] = []
+	/// Every app of each category, newest first (the category filter of the Apps and Games tabs).
 	private(set) var byCategory: [StoreCategory: [StoreApp]] = [:]
+	/// The Browse lists of the Search tab: one entry per app, well-known apps first (see StoreRanking).
+	private(set) var browseByCategory: [StoreCategory: [StoreApp]] = [:]
 
 	private var _cancellable: AnyCancellable?
 	/// The heavy catalog work (classifying every app of every source) runs here, off the main thread,
@@ -599,12 +618,12 @@ final class StoreCatalog: ObservableObject {
 		case .topGames:               return topGames
 		case .newest:                 return apps
 		case .suggested:              return suggestions
-		case .category(let category): return byCategory[category] ?? []
+		case .category(let category): return browseByCategory[category] ?? []
 		}
 	}
 
 	func count(in category: StoreCategory) -> Int {
-		byCategory[category]?.count ?? 0
+		browseByCategory[category]?.count ?? 0
 	}
 
 	func search(_ query: String) -> [StoreApp] {
@@ -671,6 +690,7 @@ final class StoreCatalog: ObservableObject {
 				self.topApps = result.topApps
 				self.topGames = result.topGames
 				self.byCategory = result.byCategory
+				self.browseByCategory = result.browseByCategory
 				// Last: `apps` is the published value the screens observe.
 				self.apps = result.apps
 				self._prefetchFirstIcons()
@@ -721,6 +741,7 @@ final class StoreCatalog: ObservableObject {
 		var topApps: [StoreApp] = []
 		var topGames: [StoreApp] = []
 		var byCategory: [StoreCategory: [StoreApp]] = [:]
+		var browseByCategory: [StoreCategory: [StoreApp]] = [:]
 	}
 
 	/// What the classification of an app depends on.
@@ -793,8 +814,16 @@ final class StoreCatalog: ObservableObject {
 		catalog.suggestions = Array(sorted.shuffled().prefix(15))
 		catalog.sourceNames = names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
 		catalog.hasDownloadCounts = sorted.contains { $0.downloads != nil }
-		catalog.topApps = _top(catalog.nonGames, hasDownloadCounts: catalog.hasDownloadCounts)
-		catalog.topGames = _top(catalog.games, hasDownloadCounts: catalog.hasDownloadCounts)
+		// Ofuq: the newest copy of each app only, the most downloaded well-known apps and games first
+		// (StoreRanking), then the sources' download counts or featured picks.
+		catalog.topApps = StoreRanking.arrange(
+			_top(StoreRanking.newestOnly(catalog.nonGames), hasDownloadCounts: catalog.hasDownloadCounts),
+			by: StoreRanking.topApps
+		)
+		catalog.topGames = StoreRanking.arrange(
+			_top(StoreRanking.newestOnly(catalog.games), hasDownloadCounts: catalog.hasDownloadCounts),
+			by: StoreRanking.topGames
+		)
 
 		var byCategory: [StoreCategory: [StoreApp]] = [:]
 		for item in sorted {
@@ -803,6 +832,11 @@ final class StoreCatalog: ObservableObject {
 			}
 		}
 		catalog.byCategory = byCategory
+		var browseByCategory: [StoreCategory: [StoreApp]] = [:]
+		for (category, items) in byCategory {
+			browseByCategory[category] = StoreRanking.arrange(items, by: StoreRanking.order(for: category))
+		}
+		catalog.browseByCategory = browseByCategory
 		catalog.apps = sorted
 		return catalog
 	}

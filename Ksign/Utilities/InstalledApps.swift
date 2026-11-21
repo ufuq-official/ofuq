@@ -5,7 +5,8 @@
 //  Installing an app whose bundle ID is already on the iPhone replaces that app (or fails when the
 //  installed one came from someone else). So an install from the store, or an .ipa shared to Ofuq, gets a
 //  bundle ID that is not on the iPhone yet: the original one when it is free, otherwise the original with
-//  1, 2, 3… added (WhatsApp, WhatsApp1, WhatsApp2…). A number is never given twice.
+//  .1, .2, .3… added (com.zhiliaoapp.musically, com.zhiliaoapp.musically.1, com.zhiliaoapp.musically.2…).
+//  The number is its own part after a dot, never glued to the last part. A number is never given twice.
 //
 //  What is on the iPhone comes from iOS (LSApplicationWorkspace) when iOS answers for other apps, and
 //  always from the list of bundle IDs Ofuq sent for installation itself.
@@ -28,14 +29,21 @@ enum InstalledApps {
 
 	// MARK: Unique identifier
 
-	/// `identifier` when no app has it, otherwise `identifier` followed by the first free number.
-	/// The result is reserved, so a second call never returns it again. Main queue only.
+	/// `identifier` when no app has it, otherwise `identifier` followed by a dot and the first free number
+	/// (`com.app.1`, `com.app.2`…). The result is reserved, so a second call never returns it again.
+	/// Main queue only.
 	static func uniqueIdentifier(for identifier: String) -> String {
-		var candidate = identifier
+		// No stray spaces or dots at the ends, so the result is always `com.app.1`, never `com.app .1`.
+		let base = identifier
+			.trimmingCharacters(in: .whitespacesAndNewlines)
+			.trimmingCharacters(in: CharacterSet(charactersIn: "."))
+		guard !base.isEmpty else { return identifier }
+
+		var candidate = base
 		var number = 0
 		while _isTaken(candidate) && number < 100_000 {
 			number += 1
-			candidate = "\(identifier)\(number)"
+			candidate = "\(base).\(number)"
 		}
 		_reserved.insert(candidate)
 		Logger.misc.info("Bundle ID for install: \(identifier) -> \(candidate)")
