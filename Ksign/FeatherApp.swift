@@ -64,17 +64,23 @@ struct FeatherApp: App {
 		// Ofuq only registers "ofuq://", so it never competes with the original Ksign for "ksign://" links
 		// when both apps are installed. A "ksign://" link that still reaches Ofuq is handled the same way.
 		if url.scheme == "ofuq" || url.scheme == "ksign" {
+			// Any web page or app can open an ofuq:// link, so the user is asked first and sees which
+			// website it comes from: a page can't add a source or start a download on its own.
 			if let fullPath = url.validatedScheme(after: "/source/") {
-				FR.handleSource(fullPath) { }
+				_confirmLink(.localized("Add Source"), fullPath) {
+					FR.handleSource(fullPath) { }
+				}
 			}
-			
+
 			if
 				let fullPath = url.validatedScheme(after: "/install/"),
 				let downloadURL = URL(string: fullPath)
 			{
-				_ = DownloadManager.shared.startDownload(from: downloadURL, id: "FeatherManualDownload_\(UUID().uuidString)")
-				// The app goes to the Library: show it there.
-				StoreInstaller.shared.showLibrary()
+				_confirmLink(.localized("Download this app?"), fullPath) {
+					_ = DownloadManager.shared.startDownload(from: downloadURL, id: "FeatherManualDownload_\(UUID().uuidString)")
+					// The app goes to the Library: show it there.
+					StoreInstaller.shared.showLibrary()
+				}
 			}
 		} else {
 			let fileExtension = url.pathExtension.lowercased()
@@ -89,6 +95,16 @@ struct FeatherApp: App {
                 UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("Ksign certificate file (.ksign) is now unsupported from v1.5.1, please refer to use .p12 and .mobileprovision instead."))
             }
 		}
+	}
+
+	/// Asks before acting on a link from outside the app, naming the website the link points to.
+	private func _confirmLink(_ title: String, _ target: String, then action: @escaping () -> Void) {
+		let host = URL(string: target)?.host ?? target
+		UIAlertController.showAlertWithCancel(
+			title: title,
+			message: host,
+			actions: [UIAlertAction(title: .localized("Continue"), style: .default) { _ in action() }]
+		)
 	}
 
 }
