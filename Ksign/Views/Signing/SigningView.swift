@@ -143,7 +143,19 @@ struct SigningView: View {
 			{
 				_temporaryOptions.appIdentifier = newBundleId
 			}
-			
+
+			// Ofuq: never replace an app on the iPhone (the App Store copy included). An app from the Library
+			// gets a bundle ID of its own (com.app.1, com.app.2…); it shows under Identifier and can be changed.
+			if
+				InstalledApps.isEnabled,
+				!app.isSigned,
+				!_temporaryOptions.onlyModify,
+				_temporaryOptions.appIdentifier == nil,
+				let identifier = app.identifier
+			{
+				_temporaryOptions.appIdentifier = InstalledApps.nextIdentifier(for: identifier, numbered: true)
+			}
+
 			if
 				let currentName = app.name,
 				let newName = _temporaryOptions.displayNames[currentName]
@@ -305,6 +317,8 @@ extension SigningView {
 	}
 
 	private func _sign() {
+		// Ofuq: the bundle ID shown on this screen is not given to another install meanwhile.
+		InstalledApps.reserve(_temporaryOptions.appIdentifier)
 		let generator = UIImpactFeedbackGenerator(style: .light)
 		generator.impactOccurred()
 		_isLogsPresenting = _optionsManager.options.signingLogs

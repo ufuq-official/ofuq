@@ -16007,19 +16007,19 @@
         }
       }
     },
-    "Apps installed from the store or shared to Ofuq get a bundle ID that is not on your iPhone yet: the original one, or the original with a dot and a number added (.1, .2, .3…), so each install is a new copy. Turn this off to update an app that is already installed." : {
+    "Apps installed from the store, shared to Ofuq or signed from the Library get a bundle ID of their own: the original with a dot and a number added (.1, .2, .3…), so the App Store copy and earlier installs are never replaced. Turn this off to update an app that is already installed." : {
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "التطبيقات اللي تثبّتها من المتجر أو تشاركها إلى أفق تاخذ معرّف (Bundle ID) غير موجود على الآيفون: المعرّف الأصلي إذا كان فاضي، أو الأصلي مع نقطة ورقم (.1، .2، .3…)، فكل تثبيت يصير نسخة جديدة. طفّي هذا الخيار إذا تريد تحدّث تطبيق مثبّت."
+            "value" : "التطبيقات اللي تثبّتها من المتجر أو تشاركها إلى أفق أو توقّعها من المكتبة تاخذ معرّف (Bundle ID) خاص بيها: المعرّف الأصلي مع نقطة ورقم (.1، .2، .3…)، فما تستبدل نسخة الآب ستور ولا أي نسخة ثبّتتها قبل. طفّي هذا الخيار إذا تريد تحدّث تطبيق مثبّت."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apps installed from the store or shared to Ofuq get a bundle ID that is not on your iPhone yet: the original one, or the original with a dot and a number added (.1, .2, .3…), so each install is a new copy. Turn this off to update an app that is already installed."
+            "value" : "Apps installed from the store, shared to Ofuq or signed from the Library get a bundle ID of their own: the original with a dot and a number added (.1, .2, .3…), so the App Store copy and earlier installs are never replaced. Turn this off to update an app that is already installed."
           }
         }
       }

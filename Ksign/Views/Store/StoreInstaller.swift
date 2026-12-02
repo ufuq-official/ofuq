@@ -373,13 +373,15 @@ final class StoreInstaller: ObservableObject {
 		}
 
 		var finalOptions = Self.installOptions(for: imported, certificate: certificate)
-		// Never replace an app that is on the iPhone: the bundle ID gets the next free number.
+		// Never replace an app that is on the iPhone (the App Store copy included): the app's own bundle ID
+		// always gets the next free number; one chosen in the signing options is kept when free.
 		if
 			InstalledApps.isEnabled,
 			let identifier = finalOptions.appIdentifier ?? imported.identifier
 		{
-			let unique = InstalledApps.uniqueIdentifier(for: identifier)
-			if unique != identifier {
+			let isOriginal = finalOptions.appIdentifier == nil || finalOptions.appIdentifier == imported.identifier
+			let unique = InstalledApps.uniqueIdentifier(for: identifier, numbered: isOriginal)
+			if unique != identifier || finalOptions.appIdentifier == nil {
 				finalOptions.appIdentifier = unique
 			}
 		}

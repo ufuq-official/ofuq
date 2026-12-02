@@ -35,7 +35,7 @@ struct InstallationView: View {
             Section {
                 Toggle(.localized("Never Replace Installed Apps"), systemImage: "plus.square.on.square", isOn: $_uniqueBundleIdentifiers)
             } footer: {
-                Text(.localized("Apps installed from the store or shared to Ofuq get a bundle ID that is not on your iPhone yet: the original one, or the original with a dot and a number added (.1, .2, .3…), so each install is a new copy. Turn this off to update an app that is already installed."))
+                Text(.localized("Apps installed from the store, shared to Ofuq or signed from the Library get a bundle ID of their own: the original with a dot and a number added (.1, .2, .3…), so the App Store copy and earlier installs are never replaced. Turn this off to update an app that is already installed."))
             }
 
             if _installationMethod == 0 {

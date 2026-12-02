@@ -3,9 +3,12 @@
 //  Ofuq
 //
 //  Installing an app whose bundle ID is already on the iPhone replaces that app (or fails when the
-//  installed one came from someone else). So an install from the store, or an .ipa shared to Ofuq, gets a
-//  bundle ID that is not on the iPhone yet: the original one when it is free, otherwise the original with
-//  .1, .2, .3… added (com.zhiliaoapp.musically, com.zhiliaoapp.musically.1, com.zhiliaoapp.musically.2…).
+//  installed one came from someone else, like the App Store copy). So an install from the store, an .ipa
+//  shared to Ofuq, or an app signed from the Library always gets a bundle ID of its own: the original with
+//  .1, .2, .3… added (com.zhiliaoapp.musically.1, com.zhiliaoapp.musically.2…), the first number no app
+//  has. The original bundle ID is never kept, because many iPhones (newer iOS) do not tell Ofuq which apps
+//  are installed, so a "free" original could still be the App Store copy. Only Ofuq's own bundle ID is
+//  kept, so a new Ofuq .ipa updates Ofuq. A bundle ID typed in the signing options is kept when free.
 //  The number is its own part after a dot, never glued to the last part. A number is never given twice.
 //
 //  What is on the iPhone comes from iOS (LSApplicationWorkspace) when iOS answers for other apps, and
@@ -29,25 +32,44 @@ enum InstalledApps {
 
 	// MARK: Unique identifier
 
-	/// `identifier` when no app has it, otherwise `identifier` followed by a dot and the first free number
-	/// (`com.app.1`, `com.app.2`…). The result is reserved, so a second call never returns it again.
-	/// Main queue only.
-	static func uniqueIdentifier(for identifier: String) -> String {
+	/// The bundle ID an install gets, reserved so a second call never returns it again. Main queue only.
+	/// - `numbered` true (the app's own bundle ID): `identifier` followed by a dot and the first free number
+	///   (`com.app.1`, `com.app.2`…), never `identifier` itself. Ofuq's own bundle ID is kept as it is.
+	/// - `numbered` false (a bundle ID chosen in the signing options): `identifier` when no app has it,
+	///   otherwise the first free number.
+	static func uniqueIdentifier(for identifier: String, numbered: Bool) -> String {
+		let candidate = nextIdentifier(for: identifier, numbered: numbered)
+		_reserved.insert(candidate)
+		Logger.misc.info("Bundle ID for install: \(identifier) -> \(candidate)")
+		return candidate
+	}
+
+	/// What `uniqueIdentifier(for:numbered:)` would return, without reserving it (the signing screen shows it
+	/// before the user signs). Main queue only.
+	static func nextIdentifier(for identifier: String, numbered: Bool) -> String {
 		// No stray spaces or dots at the ends, so the result is always `com.app.1`, never `com.app .1`.
 		let base = identifier
 			.trimmingCharacters(in: .whitespacesAndNewlines)
 			.trimmingCharacters(in: CharacterSet(charactersIn: "."))
 		guard !base.isEmpty else { return identifier }
+		// A new Ofuq .ipa must update Ofuq, not install a second copy.
+		if base == Bundle.main.bundleIdentifier {
+			return base
+		}
 
-		var candidate = base
-		var number = 0
+		var number = numbered ? 1 : 0
+		var candidate = numbered ? "\(base).1" : base
 		while _isTaken(candidate) && number < 100_000 {
 			number += 1
 			candidate = "\(base).\(number)"
 		}
-		_reserved.insert(candidate)
-		Logger.misc.info("Bundle ID for install: \(identifier) -> \(candidate)")
 		return candidate
+	}
+
+	/// Keeps a bundle ID chosen on the signing screen from being given to another install. Main queue only.
+	static func reserve(_ identifier: String?) {
+		guard let identifier, !identifier.isEmpty else { return }
+		_reserved.insert(identifier)
 	}
 
 	/// Remembers a bundle ID sent for installation. Main queue only.
