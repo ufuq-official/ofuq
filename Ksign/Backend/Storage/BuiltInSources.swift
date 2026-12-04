@@ -53,6 +53,13 @@ enum BuiltInSources {
 		let defaults = UserDefaults.standard
 		var seen = Set(defaults.stringArray(forKey: _seenKey) ?? [])
 		let sources = Storage.shared.getSources()
+		// Older releases did not mark every automatically added source.
+		let managedLinks = Set(links.map(_key)).union(RemoteSources.previouslyAdded.map(_key))
+		for source in sources where !source.isBuiltIn {
+			if let url = source.sourceURL, managedLinks.contains(_key(url.absoluteString)) {
+				source.isBuiltIn = true
+			}
+		}
 		let inApp = Set(sources.compactMap { $0.sourceURL.map { _key($0.absoluteString) } })
 		var added = false
 
@@ -77,6 +84,7 @@ enum BuiltInSources {
 				FR.handleSource(
 					link,
 					silent: true,
+					isBuiltIn: true,
 					onDuplicate: { _remember(link) },
 					competion: { _remember(link) }
 				)
@@ -84,7 +92,7 @@ enum BuiltInSources {
 		}
 
 		defaults.set(Array(seen), forKey: _seenKey)
-		if added {
+		if added || Storage.shared.context.hasChanges {
 			Storage.shared.saveContext()
 		}
 	}

@@ -35,17 +35,7 @@ struct SourceAppsDetailView: View {
 			
 			VStack(alignment: .leading, spacing: 10) {
 				HStack(spacing: 10) {
-					if let iconURL = app.iconURL {
-						LazyImage(request: .icon(iconURL, size: 111)) { state in
-							if let image = state.image {
-								image.appIconStyle(size: 111, isCircle: false)
-							} else {
-								standardIcon
-							}
-						}
-					} else {
-						standardIcon
-					}
+					StoreAppIcon(url: app.iconURL, size: 111)
 
 					VStack(alignment: .leading, spacing: 2) {
 						Text(app.currentName)
@@ -194,12 +184,14 @@ struct SourceAppsDetailView: View {
 				systemImage: "square.and.arrow.up",
 				placement: .topBarTrailing
 			) {
-				let sharedString = """
-				\(app.currentName) - \(app.currentVersion ?? "0")
-				\(app.currentDescription ?? .localized("An awesome application"))
-				---
-				\(source.website?.absoluteString ?? source.name ?? "")
-				"""
+				var lines = [
+					"\(app.currentName) - \(app.currentVersion ?? "0")",
+					app.currentDescription ?? .localized("An awesome application")
+				]
+				if let attribution = source.website?.absoluteString ?? source.name {
+					lines.append(attribution)
+				}
+				let sharedString = lines.joined(separator: "\n")
 				UIActivityViewController.show(activityItems: [sharedString])
 			}
 		}
@@ -213,12 +205,8 @@ struct SourceAppsDetailView: View {
 		}
     }
 	
-	var standardIcon: some View {
-		Image("App_Unknown").appIconStyle(size: 111, isCircle: false)
-	}
-	
 	var standardHeader: some View {
-		Image("App_Unknown")
+		Image("LaunchLogo")
 			.resizable()
 			.aspectRatio(contentMode: .fill)
 			.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
@@ -232,7 +220,7 @@ extension SourceAppsDetailView {
 	@ViewBuilder
 	private func _header() -> some View {
 		ZStack {
-			if let iconURL = source.currentIconURL {
+			if let iconURL = app.iconURL ?? source.iconURL {
 				LazyImage(url: iconURL) { state in
 					if let image = state.image {
 						image.resizable()

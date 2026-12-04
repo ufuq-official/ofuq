@@ -14,13 +14,14 @@ import NimbleViews
 struct SourcesView: View {
 	@StateObject var viewModel = SourcesViewModel.shared
 	@State private var _isAddingPresenting = false
-	@State private var _addingSourceLoading = false
 	@State private var _searchText = ""
 	
 	private var _filteredSources: [AltSource] {
-		_sources.filter { _searchText.isEmpty || ($0.name?.localizedCaseInsensitiveContains(_searchText) ?? false) }
+		_personalSources.filter { _searchText.isEmpty || ($0.name?.localizedCaseInsensitiveContains(_searchText) ?? false) }
 	}
 	
+	private var _personalSources: [AltSource] { _sources.filter { !$0.isBuiltIn } }
+
 	@FetchRequest(
 		entity: AltSource.entity(),
 		sortDescriptors: [NSSortDescriptor(keyPath: \AltSource.name, ascending: true)],
@@ -29,61 +30,57 @@ struct SourcesView: View {
 	
 	// MARK: Body
 	var body: some View {
-		NBNavigationView(.localized("Sources")) {
+		NBNavigationView(.localized("My Sources")) {
 			NBListAdaptable {
-				Section {
-					NavigationLink {
-						SourceAppsView(object: Array(_sources), viewModel: viewModel)
-					} label: {
-						HStack(spacing: 9) {
-							Image("Repositories").appIconStyle()
-							NBTitleWithSubtitleView(
-								title: .localized("All Repositories"),
-								subtitle: .localized("See all apps from your sources")
-							)
-						}
-					}
-					.buttonStyle(.plain)
-				}
-				
-				NBSection(
-					.localized("Repositories"),
-					secondary: _filteredSources.count.description
-				) {
-					ForEach(_filteredSources) { source in
+				if !_personalSources.isEmpty {
+					Section {
 						NavigationLink {
-							SourceAppsView(object: [source], viewModel: viewModel)
+							SourceAppsView(object: _personalSources, viewModel: viewModel)
 						} label: {
-							SourcesCellView(source: source)
+							HStack(spacing: 9) {
+								Image("Repositories").appIconStyle()
+								NBTitleWithSubtitleView(
+									title: .localized("All Repositories"),
+									subtitle: .localized("See all apps from your sources")
+								)
+							}
 						}
 						.buttonStyle(.plain)
+					}
+
+					NBSection(
+						.localized("Repositories"),
+						secondary: _filteredSources.count.description
+					) {
+						ForEach(_filteredSources) { source in
+							NavigationLink {
+								SourceAppsView(object: [source], viewModel: viewModel)
+							} label: {
+								SourcesCellView(source: source)
+							}
+							.buttonStyle(.plain)
+						}
 					}
 				}
 			}
 			.searchable(text: $_searchText, placement: .platform())
-            .overlay {
-                if _filteredSources.isEmpty {
-                    if #available(iOS 17, *) {
-                        ContentUnavailableView {
-                            Label(.localized("No Repositories"), systemImage: "globe.desk.fill")
-                        } description: {
-                            Text(.localized("Get started by adding your first repository."))
-                        } actions: {
-                            Button {
-                                _isAddingPresenting = true
-                            } label: {
-                                Text("Add Source").bg()
-                            }
-                        }
-                    }
-                }
-            }
-            .toolbar {
+			.overlay {
+				if _personalSources.isEmpty {
+					VStack(spacing: 12) {
+						Image(systemName: "globe").font(.largeTitle)
+						Text(String.localized("Get started by adding your first repository."))
+						Button(String.localized("Add Source")) { _isAddingPresenting = true }
+							.buttonStyle(.borderedProminent)
+					}
+					.multilineTextAlignment(.center)
+					.padding()
+				}
+			}
+			.toolbar {
 				NBToolbarButton(
 					systemImage: "plus",
 					style: .icon,
-					placement: .topBarTrailing,
-					isDisabled: _addingSourceLoading
+					placement: .topBarTrailing
 				) {
 					_isAddingPresenting = true
 				}
