@@ -551,6 +551,7 @@ final class StoreCatalog: ObservableObject {
 	/// Every app, newest first.
 	@Published private(set) var apps: [StoreApp] = []
 
+	private(set) var compiledSourceCount = 0
 	private(set) var games: [StoreApp] = []
 	private(set) var nonGames: [StoreApp] = []
 	private(set) var featured: [StoreApp] = []
@@ -664,7 +665,10 @@ final class StoreCatalog: ObservableObject {
 
 	private func _rebuild(from sources: [AltSource: ASRepository]) {
 		// `ASRepository` is a value type, so the heavy work can safely leave the main thread.
-		let repositories = Array(sources.values)
+		let repositories: [ASRepository] = sources.compactMap { source, repository in
+			guard !source.isDeleted, source.managedObjectContext != nil else { return nil }
+			return source.presentation(of: repository)
+		}
 
 		_generationLock.lock()
 		_latestGeneration += 1
@@ -681,6 +685,7 @@ final class StoreCatalog: ObservableObject {
 			DispatchQueue.main.async {
 				guard generation > self._appliedGeneration else { return }
 				self._appliedGeneration = generation
+				self.compiledSourceCount = repositories.count
 				self.games = result.games
 				self.nonGames = result.nonGames
 				self.featured = result.featured

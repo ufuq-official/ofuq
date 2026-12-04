@@ -8,6 +8,25 @@
 import CoreData
 import AltSourceKit
 
+extension AltSource {
+	/// Keep the original source for synchronization. Store views only receive public metadata.
+	func presentation(of repository: ASRepository) -> ASRepository {
+		guard isBuiltIn else { return repository }
+		var result = repository
+		result.id = nil
+		result.name = nil
+		result.website = nil
+		result.iconURL = nil
+		result.headerURL = nil
+		result.news = nil
+		result.patreonURL = nil
+		result.userInfo = nil
+		result.description = nil
+		result.subtitle = nil
+		return result
+	}
+}
+
 // MARK: - Class extension: Sources
 extension Storage {
 	/// Retrieve sources in an array, we don't normally need this in swiftUI but we have it for the copy sources action
@@ -16,6 +35,10 @@ extension Storage {
 		return (try? context.fetch(request)) ?? []
 	}
 	
+	func getPersonalSources() -> [AltSource] {
+		getSources().filter { !$0.isBuiltIn }
+	}
+
 	func addSource(
 		_ url: URL,
 		name: String? = "Unknown",

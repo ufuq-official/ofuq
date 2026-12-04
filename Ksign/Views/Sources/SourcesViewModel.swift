@@ -25,6 +25,7 @@ final class SourcesViewModel: ObservableObject {
 
 	/// False while sources are loading.
 	@Published private(set) var isFinished = true
+	private(set) var hasCompletedLoad = false
 	@Published var sources: [AltSource: ASRepository] = [:]
 	/// Why a source that is not on screen could not be loaded (its last download failed).
 	@Published private(set) var failures: [AltSource: String] = [:]
@@ -83,7 +84,7 @@ final class SourcesViewModel: ObservableObject {
 		}
 
 		// Nothing to do: every source is on screen and no refresh was asked for.
-		if !request.refresh, request.list.allSatisfy({ sources[$0] != nil }) {
+		if !request.refresh, Set(request.list) == Set(sources.keys), failures.isEmpty {
 			continuation.resume()
 			return
 		}
@@ -112,6 +113,7 @@ final class SourcesViewModel: ObservableObject {
 				}
 
 				self._isRunning = false
+				self.hasCompletedLoad = true
 				self.isFinished = true
 				let waiters = self._waiters
 				self._waiters.removeAll()

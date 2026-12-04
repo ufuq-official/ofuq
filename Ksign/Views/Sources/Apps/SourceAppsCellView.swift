@@ -28,7 +28,7 @@ struct SourceAppsCellView: View {
                     iconUrl: app.iconURL
                 )
                 .overlay(alignment: .bottomLeading) {
-                    if let iconURL = source.currentIconURL {
+                    if let iconURL = source.iconURL {
                         LazyImage(request: .icon(iconURL, size: 20)) { state in
                             if let image = state.image {
                                 image

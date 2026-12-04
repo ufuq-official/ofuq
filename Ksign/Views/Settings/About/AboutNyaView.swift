@@ -109,7 +109,7 @@ struct AboutNyaView: View {
 	private func _showPatchNotes() {
 		UIAlertController.showAlertWithOk(
 			title: String.localized("What's new in Ofuq %@", arguments: Bundle.main.version),
-			message: .localized("This version introduces:\n\n- The new Ofuq identity: icon, brown colors and launch screen\n- Installing through the local server works again, and falls back to Semi Local automatically when it cannot be used\n- Semi Local opens the iOS install prompt directly, without going through Safari\n- Clear error messages instead of an install that never responds\n- Updated built-in app sources"),
+			message: .localized("Personal sources, safer downloads, secure certificate passwords, and new Today features."),
 			isCancel: true,
 			thankYou: true
 		)

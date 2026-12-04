@@ -213,8 +213,8 @@ Enter the URL of the website containing the IPA file (Direct install/ITMS Servic
     
     private func importIpaToLibrary(_ file: DownloadItem) {
         let id = "FeatherManualDownload_\(UUID().uuidString)"
-        let download = self.libraryManager.startArchive(from: file.url, id: id)
-        libraryManager.handlePachageFile(url: file.url, dl: download) { err in
+        let download = self.libraryManager.startArchive(from: file.localPath, id: id)
+        libraryManager.handlePachageFile(url: file.localPath, dl: download) { err in
             DispatchQueue.main.async {
                 if (err != nil) {
                     UIAlertController.showAlertWithOk(

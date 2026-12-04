@@ -1,6 +1,127 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "My Sources" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مصادري"
+          }
+        }
+      }
+    },
+    "Your source links were copied." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم نسخ روابط مصادرك."
+          }
+        }
+      }
+    },
+    "Reset My Sources" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة تعيين مصادري"
+          }
+        }
+      }
+    },
+    "Proceed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "متابعة"
+          }
+        }
+      }
+    },
+    "This action cannot be undone. Would you like to proceed?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يمكن التراجع عن هذا الإجراء. هل تريد المتابعة؟"
+          }
+        }
+      }
+    },
+    "This file is not a valid IPA." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذا الملف ليس حزمة IPA صالحة."
+          }
+        }
+      }
+    },
+    "No downloadable apps are available." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد تطبيقات متاحة للتنزيل."
+          }
+        }
+      }
+    },
+    "The catalog could not be loaded. Check your connection and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر تحميل المتجر. تحقق من اتصالك وأعد المحاولة."
+          }
+        }
+      }
+    },
+    "New in Ofuq" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جديد أفق"
+          }
+        }
+      }
+    },
+    "Game of the Week" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لعبة الأسبوع"
+          }
+        }
+      }
+    },
+    "Personal sources, safer downloads, secure certificate passwords, and new Today features." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مصادر شخصية، وتحسين التحقق من التنزيلات وحفظ كلمات سر الشهادات، وجديد أفق ولعبة الأسبوع."
+          }
+        }
+      }
+    },
     "" : {
       "shouldTranslate" : false
     },

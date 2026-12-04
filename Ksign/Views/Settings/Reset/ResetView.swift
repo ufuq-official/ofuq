@@ -32,14 +32,18 @@ struct ResetView: View {
 	static func resetAlert(
 		title: String,
 		message: String = "",
-		action: @escaping () -> Void
+		action: @escaping () throws -> Void
 	) {
 		let action = UIAlertAction(
-			title:  ("Proceed"),
+			title:  String.localized("Proceed"),
 			style: .destructive
 		) { _ in
-			action()
-			UIApplication.shared.suspendAndReopen()
+			do {
+				try action()
+				UIApplication.shared.suspendAndReopen()
+			} catch {
+				UIAlertController.showAlertWithOk(title: .localized("Error"), message: error.localizedDescription)
+			}
 		}
 		
 		let style: UIAlertController.Style = UIDevice.current.userInterfaceIdiom == .pad
@@ -48,7 +52,7 @@ struct ResetView: View {
 		
 		var msg = ""
 		if !message.isEmpty { msg = message + "\n" }
-		msg.append( ("This action cannot be undone. Would you like to proceed?"))
+		msg.append( String.localized("This action cannot be undone. Would you like to proceed?"))
 	
 		UIAlertController.showAlertWithCancel(
 			title: title,
@@ -84,12 +88,12 @@ extension ResetView {
 	@ViewBuilder
 	private func _coredata() -> some View {
 		Section {
-			Button("Reset Sources", systemImage: "xmark.circle") {
+			Button("Reset My Sources", systemImage: "xmark.circle") {
 				Self.resetAlert(
-					title: "Reset Signed Apps",
-					message: Storage.shared.countContent(for: AltSource.self)
+					title: .localized("Reset My Sources"),
+					message: String(Storage.shared.getPersonalSources().count)
 				) {
-					Self.resetSources()
+					try Self.resetSources()
 				}
 			}
 			
@@ -116,7 +120,7 @@ extension ResetView {
 					title: "Reset Certificates",
 					message: Storage.shared.countContent(for: CertificatePair.self)
 				) {
-					Self.resetCertificates()
+					try Self.resetCertificates()
 				}
 			}
 		}
@@ -133,7 +137,7 @@ extension ResetView {
 			
 			Button("Reset All", systemImage: "xmark.octagon") {
 				Self.resetAlert(title: "Reset All") {
-					Self.resetAll()
+					try Self.resetAll()
 				}
 			}
 		}
@@ -167,8 +171,12 @@ extension ResetView {
 		}
 	}
 	
-	static func resetSources() {
-		Storage.shared.clearContext(request: AltSource.fetchRequest())
+	static func resetSources() throws {
+		let context = Storage.shared.context
+		for source in Storage.shared.getPersonalSources() {
+			context.delete(source)
+		}
+		try context.save()
 	}
 	
 	static func deleteSignedApps() {
@@ -181,8 +189,9 @@ extension ResetView {
 		try? FileManager.default.removeFileIfNeeded(at: FileManager.default.unsigned)
 	}
 	
-	static func resetCertificates(resetAll: Bool = false) {
+	static func resetCertificates(resetAll: Bool = false) throws {
 		if !resetAll { UserDefaults.standard.set(0, forKey: "feather.selectedCert") }
+		try CertificatePasswords.remove()
 		Storage.shared.clearContext(request: CertificatePair.fetchRequest())
 		try? FileManager.default.removeFileIfNeeded(at: FileManager.default.certificates)
 	}
@@ -191,13 +200,13 @@ extension ResetView {
 		UserDefaults.standard.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
 	}
 	
-	static func resetAll() {
+	static func resetAll() throws {
+		try resetCertificates(resetAll: true)
 		clearWorkCache()
 		clearNetworkCache()
-		resetSources()
+		Storage.shared.clearContext(request: AltSource.fetchRequest())
 		deleteSignedApps()
 		deleteImportedApps()
-		resetCertificates(resetAll: true)
 		resetUserDefaults()
 	}
 }

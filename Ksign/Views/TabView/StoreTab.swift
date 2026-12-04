@@ -2,8 +2,8 @@
 //  StoreTab.swift
 //  Ofuq
 //
-//  The tabs of the store layout: Today, Apps, Sources, Games and Search.
-//  The other screens (Library, Downloads, Files, Certificates, Settings) open from the
+//  The tabs of the store layout: Today, Apps, Games and Search.
+//  The other screens (My Sources, Library, Downloads, Files, Certificates, Settings) open from the
 //  account button, and show in the sidebar on iPad.
 //
 
@@ -24,9 +24,9 @@ enum StoreTab: String, Hashable, CaseIterable {
 	case settings
 
 	/// The tabs of the tab bar, before Search.
-	static let mainTabs: [StoreTab] = [.today, .apps, .sources, .games]
+	static let mainTabs: [StoreTab] = [.today, .apps, .games]
 	/// The tabs only shown in the iPad sidebar.
-	static let moreTabs: [StoreTab] = [.library, .downloads, .files, .certificates, .settings]
+	static let moreTabs: [StoreTab] = [.sources, .library, .downloads, .files, .certificates, .settings]
 
 	var title: String {
 		switch self {
