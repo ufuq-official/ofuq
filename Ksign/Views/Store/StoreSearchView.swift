@@ -144,13 +144,7 @@ struct StoreSearchView: View {
 			)
 			.padding(.top, 60)
 		} else {
-			VStack(spacing: 14) {
-				ProgressView()
-				Text(String.localized("Loading apps… Pull down to try again."))
-					.font(.subheadline)
-					.foregroundStyle(.secondary)
-					.multilineTextAlignment(.center)
-			}
+			StoreLoadState { await _catalog.refresh(_sources) }
 			.frame(maxWidth: .infinity)
 			.padding(.top, 90)
 		}

@@ -25,6 +25,13 @@ struct SourcesAddView: View {
 	@State private var _isFilePickerPresenting = false
 	@State private var _sourceURL = ""
 
+	private var exportLinks: [String] {
+		Storage.shared.getPersonalSources().compactMap { source in
+			guard let url = source.sourceURL, !url.isFileURL else { return nil }
+			return url.absoluteString
+		}
+	}
+
 	// MARK: Body
 	var body: some View {
 		NBNavigationView(.localized("Add Source"), displayMode: .inline) {
@@ -50,13 +57,11 @@ struct SourcesAddView: View {
 					.disabled(_isImporting)
 
 					Button(.localized("Export"), systemImage: "square.and.arrow.up") {
-						UIPasteboard.general.string = Storage.shared.getSources()
-							.compactMap { $0.sourceURL?.absoluteString }
-							.filter { !$0.hasPrefix("file:") }
-							.joined(separator: "\n")
+						UIPasteboard.general.string = exportLinks.joined(separator: "\n")
 						UINotificationFeedbackGenerator().notificationOccurred(.success)
-						UIAlertController.showAlertWithOk(title: .localized("Success"), message: .localized("All sources copied to clipboard."))
+						UIAlertController.showAlertWithOk(title: .localized("Success"), message: .localized("Your source links were copied."))
 					}
+					.disabled(exportLinks.isEmpty)
 				} footer: {
 					Text(.localized("Import source links, KravaSign/MapleSign and ESign codes, or an AltStore / ESign source file (.json)."))
 				}

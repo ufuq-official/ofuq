@@ -255,7 +255,7 @@ struct StoreListView: View {
 			}
 			.pickerStyle(.menu)
 
-			if _catalog.sourceNames.count > 1 {
+			if !_catalog.sourceNames.isEmpty {
 				Picker(String.localized("Source"), selection: $_sourceName) {
 					Text(String.localized("All")).tag(String?.none)
 					ForEach(_catalog.sourceNames, id: \.self) { name in
@@ -295,13 +295,7 @@ struct StoreListView: View {
 					message: .localized("Add a source to fill the store with apps.")
 				)
 			} else {
-				VStack(spacing: 14) {
-					ProgressView()
-					Text(String.localized("Loading apps… Pull down to try again."))
-						.font(.subheadline)
-						.foregroundStyle(.secondary)
-						.multilineTextAlignment(.center)
-				}
+				StoreLoadState { await _catalog.refresh(_sources) }
 				.padding(32)
 			}
 		} else if let category = _category, _query.isEmpty, _sourceName == nil {

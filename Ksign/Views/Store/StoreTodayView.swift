@@ -84,14 +84,40 @@ struct StoreTodayView: View {
 
 	@ViewBuilder
 	private var _content: some View {
-		let stories = _catalog.todayStories
+		let week = Calendar(identifier: .iso8601).component(.weekOfYear, from: Date())
+		let candidates = _catalog.topGames.prefix(12)
+		let game = candidates.isEmpty ? nil : candidates[(week - 1) % candidates.count]
+		let stories = _catalog.todayStories.filter { $0.id != game?.id }
 		let cards = _cards.items
+
+		if let latest = _catalog.apps.first {
+			NavigationLink(value: StoreCollection.newest) {
+				HStack(spacing: 14) {
+					StoreAppIcon(url: latest.app.iconURL, size: 60)
+					VStack(alignment: .leading, spacing: 4) {
+						Text(String.localized("New in Ofuq")).font(.title2.bold())
+						Text(latest.name).font(.subheadline).foregroundStyle(.secondary)
+					}
+					Spacer()
+					Image(systemName: "chevron.forward")
+				}
+				.padding(18)
+				.background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+			}
+			.buttonStyle(.plain)
+		}
+		if let game {
+			NavigationLink(value: game) {
+				StoreFeatureCard(item: game, height: 310, editorialTitle: .localized("Game of the Week"))
+			}
+			.buttonStyle(StoreCardButtonStyle())
+		}
 
 		if stories.isEmpty {
 			ForEach(cards) { card in
 				StorePictureCard(banner: card)
 			}
-			_placeholder
+			if _catalog.apps.isEmpty { _placeholder }
 		} else {
 			ForEach(Array(stories.enumerated()), id: \.element.id) { index, item in
 				NavigationLink(value: item) {
@@ -206,13 +232,7 @@ struct StoreTodayView: View {
 			.frame(maxWidth: .infinity)
 			.padding(.top, 60)
 		} else {
-			VStack(spacing: 14) {
-				ProgressView()
-				Text(String.localized("Loading apps… Pull down to try again."))
-					.font(.subheadline)
-					.foregroundStyle(.secondary)
-					.multilineTextAlignment(.center)
-			}
+			StoreLoadState { await _catalog.refresh(_sources) }
 			.frame(maxWidth: .infinity)
 			.padding(.top, 90)
 		}

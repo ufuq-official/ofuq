@@ -199,6 +199,7 @@ enum FR {
 	static func handleSource(
 		_ urlString: String,
 		silent: Bool = false,
+		isBuiltIn: Bool = false,
 		onDuplicate: (() -> Void)? = nil,
 		competion: @escaping () -> Void
 	) {
@@ -229,7 +230,11 @@ enum FR {
 							UIAlertController.showAlertWithOk(title: .localized("Error"), message: .localized("Repository already added."))
 						}
 					} else {
-						Storage.shared.addSource(url, repository: repository, id: id) { _ in
+						Storage.shared.addSource(url, repository: repository, id: id, isBuiltIn: isBuiltIn) { error in
+							if let error {
+								if !silent { UIAlertController.showAlertWithOk(title: .localized("Error"), message: error.localizedDescription) }
+								return
+							}
 							competion()
 						}
 					}
