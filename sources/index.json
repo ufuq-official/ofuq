@@ -1,3 +1,5 @@
 {
-  "sources": []
+  "sources": [
+    "https://raw.githubusercontent.com/ufuq-official/ipa/main/repo.json"
+  ]
 }
