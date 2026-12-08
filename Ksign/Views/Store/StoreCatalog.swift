@@ -16,6 +16,7 @@ import AltSourceKit
 struct StoreApp: Identifiable, Hashable {
 	let source: ASRepository
 	let app: ASRepository.App
+	let id: String
 	/// Shown in the Games tab instead of the Apps tab.
 	let isGame: Bool
 	/// Every category the app belongs to, the main one first.
@@ -36,6 +37,11 @@ struct StoreApp: Identifiable, Hashable {
 	) {
 		self.source = source
 		self.app = app
+		// Some sources reuse one bundle ID and download URL for differently named apps.
+		let bundle = app.id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+		let identity = bundle.isEmpty ? (app.currentDownloadUrl?.absoluteString ?? "") : bundle
+		let title = StoreSearch.normalizedName(app.currentName)
+		self.id = identity + "\u{1}" + (title.isEmpty ? app.currentName : title)
 		self.isFeatured = isFeatured
 		let classification = classification ?? StoreCategory.classify(app)
 		self.isGame = classification.isGame
@@ -50,7 +56,6 @@ struct StoreApp: Identifiable, Hashable {
 		self.family = StoreRanking.familyKey(bundleID: app.id, base: baseName)
 	}
 
-	var id: String { app.currentUniqueId }
 	var name: String { app.currentName }
 	var date: Date? { app.currentDate?.date }
 	var downloads: Int? { app.downloads }
@@ -576,7 +581,7 @@ final class StoreCatalog: ObservableObject {
 	private let _generationLock = NSLock()
 	private var _latestGeneration = 0
 	/// Main queue only.
-	private var _appliedGeneration = 0
+	private(set) var revision = 0
 	/// Categories of every app already classified, reused by the next rebuilds (only used on `_rebuildQueue`).
 	private static var _classifications: [String: (isGame: Bool, categories: [StoreCategory])] = [:]
 
@@ -683,8 +688,8 @@ final class StoreCatalog: ObservableObject {
 			let result = Self._computeCatalog(from: repositories)
 
 			DispatchQueue.main.async {
-				guard generation > self._appliedGeneration else { return }
-				self._appliedGeneration = generation
+				guard generation > self.revision else { return }
+				self.revision = generation
 				self.compiledSourceCount = repositories.count
 				self.games = result.games
 				self.nonGames = result.nonGames
@@ -775,7 +780,8 @@ final class StoreCatalog: ObservableObject {
 			}
 			let featuredIDs = Set((repository.featuredApps ?? []).compactMap { $0 })
 
-			for app in repository.apps where app.currentDownloadUrl != nil {
+			for app in repository.apps {
+				guard app.name != nil || app.currentDownloadUrl != nil || app.id != nil else { continue }
 				let isFeatured = app.id.map { featuredIDs.contains($0) } ?? false
 				let item = StoreApp(
 					source: repository,
@@ -786,10 +792,13 @@ final class StoreCatalog: ObservableObject {
 				// The same app can be listed by several sources: keep its newest release. Ofuq: it is the same
 				// app when the bundle ID and the name match. Some sources give one bundle ID to hundreds of
 				// different apps (291 apps of one source share "com.karbinstoree"), which all became one.
-				let key = (app.id ?? item.id) + "\u{1}" + StoreSearch.normalizedName(app.currentName)
+				let key = item.id
 				if let existing = byKey[key] {
 					let newer = (item.date ?? .distantPast) > (existing.date ?? .distantPast)
-					var keep = newer ? item : existing
+					let linked = item.app.currentDownloadUrl != nil
+					let otherLinked = existing.app.currentDownloadUrl != nil
+					let preferItem = linked == otherLinked ? newer : linked
+					var keep = preferItem ? item : existing
 					keep.isFeatured = existing.isFeatured || isFeatured
 					byKey[key] = keep
 				} else {
@@ -798,12 +807,7 @@ final class StoreCatalog: ObservableObject {
 			}
 		}
 
-		// Two entries for one download link (the same file listed under two names) would share an `id`,
-		// which the lists use to tell rows apart: keep one.
-		var seenIDs = Set<String>()
-		let unique = byKey.values.filter { seenIDs.insert($0.id).inserted }
-
-		let sorted = unique.sorted { lhs, rhs in
+		let sorted = byKey.values.sorted { lhs, rhs in
 			let left = lhs.date ?? .distantPast
 			let right = rhs.date ?? .distantPast
 			if left != right {

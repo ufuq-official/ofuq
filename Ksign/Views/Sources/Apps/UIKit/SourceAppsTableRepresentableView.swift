@@ -62,7 +62,7 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
         let sortOptionChanged = context.coordinator.sortOption != sortOption
         let sortDirectionChanged = context.coordinator.sortAscending != sortAscending
         
-        context.coordinator.sources = sources
+        if sourcesChanged { context.coordinator.sources = sources }
         context.coordinator.searchText = searchText
         context.coordinator.sortOption = sortOption
         context.coordinator.sortAscending = sortAscending

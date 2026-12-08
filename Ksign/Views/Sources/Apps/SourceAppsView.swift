@@ -185,7 +185,7 @@ struct SourceAppsView: View {
     /// finish loading, so a big source (17,000 apps) stayed on "Fetching..." while the others loaded.
     private func _showReady(_ all: [AltSource: ASRepository]) {
         let ready = object.compactMap { source in all[source].map { source.presentation(of: $0) } }
-        guard !ready.isEmpty, ready.count != (_sources?.count ?? 0) else { return }
+        guard !ready.isEmpty else { return }
         _sources = ready
         isLoading = false
     }
