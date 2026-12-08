@@ -138,6 +138,7 @@ extension ASRepository {
         
         public var id: String?
         public var name: String?
+        public var alternateNames: [String] = []
 
         public var subtitle: String?
         public var description: String?
@@ -245,7 +246,16 @@ extension ASRepository {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             // Ofuq: a malformed optional field is left out instead of rejecting the app (and so the source).
             self.id = container.lenientString(forKey: .id)
-            self.name = container.lenientString(forKey: .name)
+            // Some feeds supply translated titles alongside (or instead of) a plain name.
+            let titles = container.lenient([String: String].self, forKey: .name) ?? [:]
+            let localized = container.lenient([String: String].self, forKey: .localizedNames) ?? [:]
+            let translations = titles.merging(localized) { first, _ in first }
+            let orderedNames = translations.keys.sorted().compactMap { translations[$0] }
+            let candidates = [container.lenientString(forKey: .name), translations["en"], translations["ar"]]
+            self.alternateNames = orderedNames + (container.lossyArray(String.self, forKey: .aliases) ?? [])
+            self.name = (candidates.compactMap { $0 } + self.alternateNames).first {
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
 
             self.subtitle = container.lenientString(forKey: .subtitle)
             self.description = container.lenientString(forKey: .description)
@@ -345,7 +355,7 @@ extension ASRepository {
 
         public enum CodingKeys: String, CodingKey {
             case id = "bundleIdentifier"
-            case name, subtitle, description
+            case name, subtitle, description, localizedNames, aliases
             case developer = "developerName"
             case versions, version, versionDate, versionDescription, downloadURL,
                 localizedDescription, iconURL, tintColor, size, category, beta
@@ -375,7 +385,9 @@ extension ASRepository {
         }
         
         public var currentAppVersion: Version? {
-            versions?.first
+            if let first = versions?.first, first.downloadURL != nil { return first }
+            if downloadURL != nil { return version == nil ? versions?.first : nil }
+            return versions?.first(where: { $0.downloadURL != nil }) ?? versions?.first
         }
         
         public var currentName: String {
