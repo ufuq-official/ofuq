@@ -107,6 +107,10 @@ struct StoreInstallButton: View {
 					}
 				}
 				.frame(width: 30, height: 30)
+			} else if app.currentDownloadUrl == nil {
+				Image(systemName: "nosign")
+					.foregroundStyle(.secondary)
+					.accessibilityLabel(Text(String.localized("This app has no download link.")))
 			} else {
 				Button {
 					_installer.install(app)
