@@ -125,6 +125,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         _removeRetiredBuiltInSources()
         // Ofuq: every launch, not only the first one: a built-in source that could not be added
         // before (slow network, server down) is added now. The ones the user removed stay removed.
+        Storage.shared.migrateCertificatePasswords()
         _initializeBuiltInSources()
         // Ofuq: sources added or removed on GitHub (sources/ folder of the repository).
         RemoteSources.sync()

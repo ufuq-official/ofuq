@@ -40,7 +40,7 @@ struct StoreSearchView: View {
 			.navigationBarTitleDisplayMode(.large)
 			.searchable(text: $_query, prompt: Text(String.localized("Apps, games and developers")))
 			// Again when the query changes or the catalog does (a source finished loading).
-			.task(id: "\(_trimmedQuery)\u{1}\(_catalog.apps.count)") {
+			.task(id: "\(_trimmedQuery)\u{1}\(_catalog.revision)") {
 				await _search()
 			}
 			.toolbar {
@@ -144,13 +144,7 @@ struct StoreSearchView: View {
 			)
 			.padding(.top, 60)
 		} else {
-			VStack(spacing: 14) {
-				ProgressView()
-				Text(String.localized("Loading apps… Pull down to try again."))
-					.font(.subheadline)
-					.foregroundStyle(.secondary)
-					.multilineTextAlignment(.center)
-			}
+			StoreLoadState { await _catalog.refresh(_sources) }
 			.frame(maxWidth: .infinity)
 			.padding(.top, 90)
 		}

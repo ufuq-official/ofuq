@@ -37,6 +37,11 @@ struct StoreAppIcon: View {
 	private var _placeholder: some View {
 		RoundedRectangle(cornerRadius: size * 0.2337, style: .continuous)
 			.fill(Color(uiColor: .tertiarySystemFill))
+			.overlay {
+				Image("LaunchLogo")
+					.resizable().scaledToFit().padding(size * 0.17)
+					.accessibilityHidden(true)
+			}
 			.frame(width: size, height: size)
 	}
 }
@@ -102,6 +107,10 @@ struct StoreInstallButton: View {
 					}
 				}
 				.frame(width: 30, height: 30)
+			} else if app.currentDownloadUrl == nil {
+				Image(systemName: "nosign")
+					.foregroundStyle(.secondary)
+					.accessibilityLabel(Text(String.localized("This app has no download link.")))
 			} else {
 				Button {
 					_installer.install(app)
@@ -219,8 +228,10 @@ struct StoreAppRow: View {
 struct StoreFeatureCard: View {
 	let item: StoreApp
 	var height: CGFloat = 440
+	var editorialTitle: String?
 
 	private var _badge: String {
+		if let editorialTitle { return editorialTitle }
 		if item.isFeatured {
 			return .localized("Featured")
 		}
@@ -401,6 +412,31 @@ struct StoreSectionHeader: View {
 	}
 }
 
+struct StoreLoadState: View {
+	@ObservedObject private var model = SourcesViewModel.shared
+	@ObservedObject private var catalog = StoreCatalog.shared
+	let retry: () async -> Void
+
+	var body: some View {
+		VStack(spacing: 12) {
+			if model.hasCompletedLoad, model.isFinished, catalog.compiledSourceCount == model.sources.count {
+				if model.failures.isEmpty {
+					Text(String.localized("No downloadable apps are available."))
+				} else {
+					Text(String.localized("The catalog could not be loaded. Check your connection and try again."))
+				}
+				Button(String.localized("Try Again")) { Task { await retry() } }
+					.buttonStyle(.borderedProminent)
+			} else {
+				ProgressView()
+				Text(String.localized("Loading apps… Pull down to try again."))
+			}
+		}
+		.multilineTextAlignment(.center)
+		.frame(maxWidth: .infinity)
+	}
+}
+
 // MARK: - Empty state
 struct StoreEmptyState: View {
 	let symbol: String
@@ -432,13 +468,13 @@ enum StoreDestination: String, Identifiable, CaseIterable {
 	case files
 	case certificates
 	case settings
-	/// Its own tab now; only opened from the "Add Source" button of an empty store.
+	/// Personal sources are managed from the account menu.
 	case sources
 
 	var id: String { rawValue }
 
 	/// What the account menu lists.
-	static let menuItems: [StoreDestination] = [.library, .downloads, .files, .certificates, .settings]
+	static let menuItems: [StoreDestination] = [.sources, .library, .downloads, .files, .certificates, .settings]
 
 	var tab: TabEnum {
 		switch self {

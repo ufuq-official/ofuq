@@ -44,7 +44,7 @@ struct SourceAppsView: View {
         if fromAppStore {
             return .localized("App Store")
         } else if object.count == 1 {
-            return object[0].name ?? .localized("Unknown")
+            return object[0].isBuiltIn ? .localized("Apps") : object[0].name ?? .localized("Unknown")
         } else {
             return .localized("%lld Sources", arguments: object.count)
         }
@@ -109,13 +109,13 @@ struct SourceAppsView: View {
                 }
             }
             
-            Divider()
-            
-            Button(.localized("Copy"), systemImage: "doc.on.doc") {
-                UIPasteboard.general.string = object.map {
-                    $0.sourceURL!.absoluteString
-                }.joined(separator: "\n")
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            let links = object.filter { !$0.isBuiltIn }.compactMap { $0.sourceURL?.absoluteString }
+            if !links.isEmpty {
+                Divider()
+                Button(.localized("Copy"), systemImage: "doc.on.doc") {
+                    UIPasteboard.general.string = links.joined(separator: "\n")
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
             }
         }
         .toolbar {
@@ -124,7 +124,7 @@ struct SourceAppsView: View {
                     NavigationLink {
                         SourcesView()
                     } label: {
-                        Text(.localized("Sources"))
+                        Text(.localized("My Sources"))
                     }
                 }
             }
@@ -173,7 +173,7 @@ struct SourceAppsView: View {
         isLoading = true
         
         Task {
-            let loadedSources = object.compactMap { viewModel.sources[$0] }
+            let loadedSources = object.compactMap { source in viewModel.sources[source].map { source.presentation(of: $0) } }
             _sources = loadedSources
             withAnimation(.easeIn(duration: 0.2)) {
                 isLoading = false
@@ -184,15 +184,17 @@ struct SourceAppsView: View {
     /// Ofuq: a source is shown as soon as it is ready. Before, the screen waited for every source to
     /// finish loading, so a big source (17,000 apps) stayed on "Fetching..." while the others loaded.
     private func _showReady(_ all: [AltSource: ASRepository]) {
-        let ready = object.compactMap { all[$0] }
-        guard !ready.isEmpty, ready.count != (_sources?.count ?? 0) else { return }
+        let ready = object.compactMap { source in all[source].map { source.presentation(of: $0) } }
+        guard !ready.isEmpty else { return }
         _sources = ready
         isLoading = false
     }
 
     /// Why the source could not be loaded, when none of the sources of this screen is loaded.
     private var _failure: String? {
-        object.lazy.compactMap { viewModel.failures[$0] }.first
+        object.lazy.compactMap { source in
+            viewModel.failures[source].map { source.isBuiltIn ? String.localized("Could Not Load the Source") : $0 }
+        }.first
     }
 
     private func _failedView(_ message: String) -> some View {
@@ -208,7 +210,7 @@ struct SourceAppsView: View {
                 .multilineTextAlignment(.center)
             Button(.localized("Try Again")) {
                 Task {
-                    await viewModel.fetch(object, refresh: true)
+                    await viewModel.fetchSources(_allSources, refresh: true)
                 }
             }
             .buttonStyle(.borderedProminent)
@@ -266,7 +268,12 @@ extension View {
         if #available(iOS 17, *) {
             self.navigationDestination(item: item, destination: destination)
         } else {
-            self
+            self.navigationDestination(isPresented: Binding(
+                get: { item.wrappedValue != nil },
+                set: { if !$0 { item.wrappedValue = nil } }
+            )) {
+                if let selected = item.wrappedValue { destination(selected) }
+            }
         }
     }
 }

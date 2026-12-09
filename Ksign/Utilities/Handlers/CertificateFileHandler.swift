@@ -49,18 +49,20 @@ final class CertificateFileHandler: NSObject {
 	}
 	
 	func addToDatabase() async throws {
-		
-		Storage.shared.addCertificate(
-			uuid: _uuid,
-			password: _keyPassword,
-			nickname: _certNickname,
-			ppq: _certPair?.PPQCheck ?? false,
-			expiration: _certPair?.ExpirationDate ?? Date()
-		) { _ in
-			print("[\(self._uuid)] Added to database")
+		do {
+			try await Storage.shared.addCertificate(
+				uuid: _uuid,
+				password: _keyPassword,
+				nickname: _certNickname,
+				ppq: _certPair?.PPQCheck ?? false,
+				expiration: _certPair?.ExpirationDate ?? Date()
+			)
+		} catch {
+			try? _fileManager.removeItem(at: await _directory())
+			throw error
 		}
 	}
-	
+
 	private func _directory() async throws -> URL {
 		// Documents/Feather/Certificates/\(UUID)
 		_fileManager.certificates(_uuid)
