@@ -234,9 +234,13 @@ extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITabl
     
     func tableView(_ tableView: UITableView, prefetchRowsAt indexPaths: [IndexPath]) {
         let entries = indexPaths.compactMap { _entry(at: $0) }
-        IconPrefetcher.prepare(entries.compactMap { $0.app.iconURL } + entries.compactMap { $0.source.currentIconURL })
+        IconPrefetcher.prepare(entries.prefix(6).map { IconInput($0.app, $0.source) })
     }
     
+    func tableView(_ tableView: UITableView, cancelPrefetchingForRowsAt indexPaths: [IndexPath]) {
+        IconPrefetcher.cancel()
+    }
+
     /// The row at `indexPath`, or nil when there is none (the list changed meanwhile).
     private func _entry(at indexPath: IndexPath) -> (source: ASRepository, app: ASRepository.App)? {
         let rows: [(source: ASRepository, app: ASRepository.App)]?

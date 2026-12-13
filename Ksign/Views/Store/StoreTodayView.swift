@@ -93,7 +93,7 @@ struct StoreTodayView: View {
 		if let latest = _catalog.apps.first {
 			NavigationLink(value: StoreCollection.newest) {
 				HStack(spacing: 14) {
-					StoreAppIcon(url: latest.app.iconURL, size: 60)
+					StoreAppIcon(app: latest.app, source: latest.source, isGame: latest.isGame, size: 60)
 					VStack(alignment: .leading, spacing: 4) {
 						Text(String.localized("New in Ofuq")).font(.title2.bold())
 						Text(latest.name).font(.subheadline).foregroundStyle(.secondary)

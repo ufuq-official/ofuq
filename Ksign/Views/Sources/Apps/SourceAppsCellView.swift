@@ -22,21 +22,16 @@ struct SourceAppsCellView: View {
     var body: some View {
         VStack {
             HStack(spacing: 2) {
-                FRIconCellView(
-                    title: app.currentName,
-                    subtitle: Self.appDescription(app: app),
-                    iconUrl: app.iconURL
-                )
-                .overlay(alignment: .bottomLeading) {
-                    if let iconURL = source.iconURL {
-                        LazyImage(request: .icon(iconURL, size: 20)) { state in
-                            if let image = state.image {
-                                image
-                                    .appIconStyle(size: 20, isCircle: true, background: Color(uiColor: .secondarySystemBackground))
-                                    .offset(x: 41, y: 4)
+                HStack(spacing: 9) {
+                    StoreAppIcon(app: app, source: source, size: 56)
+                        .overlay(alignment: .bottomTrailing) {
+                            if let logo = source.iconURL {
+                                StoreAppIcon(logo: logo, size: 20)
+                                    .clipShape(Circle()).offset(x: 4, y: 4)
                             }
                         }
-                    }
+                    NBTitleWithSubtitleView(title: app.currentName,
+                                            subtitle: Self.appDescription(app: app), linelimit: 0)
                 }
                 DownloadButtonView(app: app)
             }

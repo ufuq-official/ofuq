@@ -130,7 +130,7 @@ struct StoreListView: View {
 								.opacity(0)
 						)
 						.onAppear {
-							IconPrefetcher.prefetch(after: index, in: items) { $0.app.iconURL }
+							IconPrefetcher.prefetch(after: index, in: items)
 						}
 				}
 			}
@@ -332,7 +332,7 @@ struct StoreCollectionView: View {
 							.opacity(0)
 					)
 					.onAppear {
-						IconPrefetcher.prefetch(after: index, in: items) { $0.app.iconURL }
+						IconPrefetcher.prefetch(after: index, in: items)
 					}
 			}
 		}
