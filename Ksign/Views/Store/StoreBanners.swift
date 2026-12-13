@@ -111,6 +111,8 @@ final class StoreBanners: ObservableObject {
 		return (index.banners ?? index.cards ?? []).compactMap { entry in
 			guard
 				let image = entry.image.flatMap({ URL(string: $0) }),
+				// This migration notice targets older clients only, including cached carousels.
+				image.lastPathComponent != "update-ofuq-1-8.png",
 				let scheme = image.scheme?.lowercased(),
 				scheme == "https" || scheme == "http",
 				seen.insert(image).inserted
