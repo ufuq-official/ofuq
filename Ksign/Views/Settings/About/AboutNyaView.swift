@@ -179,7 +179,7 @@ extension AboutNyaView {
 	}
 }
 
-/// The counts use exactly the same deduplicated rows as the store, including
+/// The counts use exactly the same source rows as the store, including
 /// any sources this device added. No source names or links are disclosed.
 private struct OfuqLibraryCounts: View {
     @ObservedObject private var catalog = StoreCatalog.shared
@@ -206,8 +206,8 @@ private struct OfuqLibraryCounts: View {
                 Text(arabic ? "تعذّر تحميل بعض المصادر. يشمل العدد العناصر المتاحة فقط." :
                        "Some sources could not load. Only available items are counted.")
             } else {
-                Text(arabic ? "عدد العناصر في المتجر بعد استبعاد التكرار، بما فيها مصادرك الشخصية." :
-                       "Store entries after removing duplicates, including your personal sources.")
+                Text(arabic ? "يشمل العدد كل النسخ والتطبيقات المتكررة، بما فيها عناصر مصادرك الشخصية." :
+                       "All listings count, including repeated apps, different releases and personal sources.")
             }
         }
     }
