@@ -1,3 +1,8 @@
 {
-  "banners": []
+  "banners": [
+    {
+      "image": "https://raw.githubusercontent.com/ufuq-official/ofuq/main/banners/update-ofuq-1-8.png?v=9c54377b2a2c",
+      "link": "https://t.me/ofuq_store"
+    }
+  ]
 }
