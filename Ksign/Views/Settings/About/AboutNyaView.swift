@@ -53,6 +53,8 @@ struct AboutNyaView: View {
             .frame(maxWidth: .infinity)
             .listRowBackground(EmptyView())
 
+			OfuqLibraryCounts()
+
 			NBSection(.localized("Developer")) {
 				_link(
 					title: Ofuq.developer,
@@ -109,7 +111,9 @@ struct AboutNyaView: View {
 	private func _showPatchNotes() {
 		UIAlertController.showAlertWithOk(
 			title: String.localized("What's new in Ofuq %@", arguments: Bundle.main.version),
-			message: .localized("Personal sources, safer downloads, secure certificate passwords, and new Today features."),
+			message: Bundle.main.preferredLocalizations.first?.hasPrefix("ar") == true
+				? "شاهد عدد التطبيقات والألعاب على جهازك، واسترجع صور التطبيقات المفقودة، وتلقّ تنبيهاً عندما يلزم تحديث أُفق."
+				: "See your app and game counts, recover missing icons and get notified when Ofuq needs an update.",
 			isCancel: true,
 			thankYou: true
 		)
@@ -173,4 +177,38 @@ extension AboutNyaView {
 			}
 		}
 	}
+}
+
+/// The counts use exactly the same deduplicated rows as the store, including
+/// any sources this device added. No source names or links are disclosed.
+private struct OfuqLibraryCounts: View {
+    @ObservedObject private var catalog = StoreCatalog.shared
+    @ObservedObject private var sources = SourcesViewModel.shared
+    @Environment(\.locale) private var locale
+
+    private var arabic: Bool { locale.language.languageCode?.identifier == "ar" }
+    private var loading: Bool {
+        !sources.hasCompletedLoad || !sources.isFinished || catalog.compiledSourceCount != sources.sources.count
+    }
+
+    var body: some View {
+        Section {
+            LabeledContent(arabic ? "التطبيقات" : "Apps", value: catalog.nonGames.count.formatted())
+            LabeledContent(arabic ? "الألعاب" : "Games", value: catalog.games.count.formatted())
+            LabeledContent(arabic ? "المجموع" : "Total", value: catalog.apps.count.formatted())
+                .font(.headline)
+        } header: {
+            Text(arabic ? "مكتبة أُفق على جهازك" : "Ofuq on this device")
+        } footer: {
+            if loading {
+                Text(arabic ? "جارٍ تحديث العدد…" : "Updating counts…")
+            } else if !sources.failures.isEmpty {
+                Text(arabic ? "تعذّر تحميل بعض المصادر. يشمل العدد العناصر المتاحة فقط." :
+                       "Some sources could not load. Only available items are counted.")
+            } else {
+                Text(arabic ? "عدد العناصر في المتجر بعد استبعاد التكرار، بما فيها مصادرك الشخصية." :
+                       "Store entries after removing duplicates, including your personal sources.")
+            }
+        }
+    }
 }

@@ -1,11 +1,11 @@
 name: Build IPA
 
 # Builds an unsigned IPA on a GitHub-hosted Mac and attaches it to the run as a downloadable artifact.
-# Run it from the "Actions" tab ("Run workflow"), or just push to main.
+# Run it from the "Actions" tab ("Run workflow"), or push to build/ofuq-1.8.
 on:
   workflow_dispatch:
   push:
-    branches: [ "build/ofuq-1.7" ]
+    branches: [ "build/ofuq-1.8" ]
     # Adding or editing source files does not change the app: no new build for that.
     paths-ignore:
       - "sources/**"
