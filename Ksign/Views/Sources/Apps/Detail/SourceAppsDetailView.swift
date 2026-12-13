@@ -35,7 +35,7 @@ struct SourceAppsDetailView: View {
 			
 			VStack(alignment: .leading, spacing: 10) {
 				HStack(spacing: 10) {
-					StoreAppIcon(url: app.iconURL, size: 111)
+					StoreAppIcon(app: app, source: source, size: 111)
 
 					VStack(alignment: .leading, spacing: 2) {
 						Text(app.currentName)
@@ -220,21 +220,14 @@ extension SourceAppsDetailView {
 	@ViewBuilder
 	private func _header() -> some View {
 		ZStack {
-			if let iconURL = app.iconURL ?? source.iconURL {
-				LazyImage(url: iconURL) { state in
-					if let image = state.image {
-						image.resizable()
-							.aspectRatio(contentMode: .fill)
-							.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-							.clipped()
-					} else {
-						standardHeader
-					}
-				}
-			} else {
-				standardHeader
+			standardHeader
+			GeometryReader { proxy in
+				StoreAppIcon(app: app, source: source, size: max(proxy.size.width, proxy.size.height))
+					.frame(width: proxy.size.width, height: proxy.size.height)
+					.blur(radius: 16)
+					.clipped()
 			}
-			
+
 			NBVariableBlurView()
 				.rotationEffect(.degrees(-180))
 				.overlay(

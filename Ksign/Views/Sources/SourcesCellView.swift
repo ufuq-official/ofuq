@@ -15,11 +15,11 @@ struct SourcesCellView: View {
 	
 	// MARK: Body
 	var body: some View {
-		FRIconCellView(
-			title: source.name ?? .localized("Unknown"),
-			subtitle: source.sourceURL?.absoluteString ?? "",
-			iconUrl: source.iconURL
-		)
+		HStack(spacing: 9) {
+			StoreAppIcon(logo: source.iconURL, size: 56)
+			NBTitleWithSubtitleView(title: source.name ?? .localized("Unknown"),
+									subtitle: source.sourceURL?.absoluteString ?? "", linelimit: 0)
+		}
 		.swipeActions {
 			_actions(for: source)
 			_contextActions(for: source)

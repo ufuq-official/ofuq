@@ -6,13 +6,16 @@
 //
 
 import CoreData
+import CryptoKit
 import AltSourceKit
 
 extension AltSource {
 	/// Keep the original source for synchronization. Store views only receive public metadata.
 	func presentation(of repository: ASRepository) -> ASRepository {
-		guard isBuiltIn else { return repository }
 		var result = repository
+		let scope = sourceURL?.absoluteString ?? objectID.uriRepresentation().absoluteString
+		result.artworkScope = Data(SHA256.hash(data: Data(scope.utf8))).base64EncodedString()
+		guard isBuiltIn else { return result }
 		result.id = nil
 		result.name = nil
 		result.website = nil
