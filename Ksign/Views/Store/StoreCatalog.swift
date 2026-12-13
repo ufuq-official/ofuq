@@ -349,6 +349,9 @@ enum StoreCategory: String, CaseIterable, Identifiable, Hashable {
 
 	/// Category names that sources can use.
 	private static let _sourceCategories: [String: StoreCategory] = [
+		"تواصل": .social, "ترفيه": .entertainment, "أدوات": .utilities,
+		"دراسة-وذكاء-اصطناعي": .research,
+		"ألعاب-محاكيات": .emulators, "العاب-محاكيات": .emulators,
 		"social": .social, "social-networking": .social, "communication": .social,
 		"messaging": .social, "chat": .social,
 		"entertainment": .entertainment, "music": .entertainment, "video": .entertainment,
@@ -377,7 +380,7 @@ enum StoreCategory: String, CaseIterable, Identifiable, Hashable {
 	]
 
 	/// Source categories that only say "game".
-	private static let _gameWords: Set<String> = ["games", "game", "gaming"]
+	private static let _gameWords: Set<String> = ["games", "game", "gaming", "ألعاب", "العاب"]
 
 	/// Words that make an app a game when the source does not say so.
 	private static let _gameHints = Keywords(

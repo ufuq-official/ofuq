@@ -48,6 +48,14 @@ extension KeyedDecodingContainer {
 		lenientString(forKey: key).flatMap(URL.asLenient)
 	}
 
+	/// JOM also uses ipaUrl for OTA install prompts. Only direct HTTPS links
+	/// may enter the file downloader, never a custom scheme or a relative path.
+	func ipaDownloadURL(forKey key: Key) -> URL? {
+		guard let url = lenientURL(forKey: key), url.scheme?.lowercased() == "https",
+		      let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return nil }
+		return url
+	}
+
 	/// Any decodable value, or nil when it is missing or malformed.
 	func lenient<T: Decodable>(_ type: T.Type, forKey key: Key) -> T? {
 		try? decodeIfPresent(type, forKey: key)
