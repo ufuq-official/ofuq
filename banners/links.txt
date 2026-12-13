@@ -1,5 +1,4 @@
-# رابط يفتح عند الضغط على الصورة (اختياري): اسم الصورة ثم الرابط، صورة وحدة بكل سطر.
-# مثال (احذف # من أول السطر حتى يشتغل):
-# 1.jpg https://t.me/ofuq_store
-
-update-ofuq-1-8.png https://t.me/ofuq_store
+# One image filename and optional URL per line.
+00-update-ofuq-1-8.png https://t.me/ofuq_store
+01-community.jpg https://t.me/ofuq_store
+02-certificates.jpg https://t.me/ofuq_store
