@@ -86,7 +86,6 @@ struct CertificatesView: View {
 		}
 		.sheet(isPresented: $_isAddingPresenting) {
 			CertificatesAddView()
-				.presentationDetents([.medium])
 		}
 	}
 }

@@ -5,7 +5,7 @@
 //  Created by samara on 16.04.2025.
 //
 
-import UIKit
+import Foundation
 
 class CertificateReader: NSObject {
 	let file: URL?
@@ -37,7 +37,11 @@ class CertificateReader: NSObject {
 				return nil
 			}
 			
-			let xmlData = data.subdata(in: xmlRange.lowerBound..<data.endIndex)
+			guard let end = data.range(of: Data("</plist>".utf8), in: xmlRange.lowerBound..<data.endIndex) else {
+				return nil
+			}
+			// A CMS envelope can contain binary signatures after the XML.
+			let xmlData = data.subdata(in: xmlRange.lowerBound..<end.upperBound)
 			
 			let decoder = PropertyListDecoder()
 			let certificate = try decoder.decode(Certificate.self, from: xmlData)

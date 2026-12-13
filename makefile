@@ -32,6 +32,7 @@ deps:
 
 $(SCHEMES): deps
 	if [ "$$GITHUB_ACTIONS" = true ]; then bash Tests/Updates/run.sh; fi
+	if [ "$$GITHUB_ACTIONS" = true ]; then bash Tests/CertificateImport/run.sh; fi
 	if [ "$$GITHUB_ACTIONS" = true ]; then bash Tests/SmartIcons/run.sh; fi
 	xcodebuild \
 	    -project Ksign.xcodeproj \
