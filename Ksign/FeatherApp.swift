@@ -21,21 +21,48 @@ struct FeatherApp: App {
     @StateObject var extractManager = ExtractManager.shared
 	@StateObject var logsManager = LogsManager.shared
 	let storage = Storage.shared
+	@StateObject private var updates = OfuqUpdates()
+	@Environment(\.scenePhase) private var scenePhase
+	@State private var pendingURL: URL?
 
 	var body: some Scene {
 		WindowGroup {
-			VStack {
-                ExtractHeaderView(extractManager: extractManager)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-				DownloadHeaderView(downloadManager: downloadManager)
-					.transition(.move(edge: .top).combined(with: .opacity))
-				VariedTabbarView()
-					.environment(\.managedObjectContext, storage.context)
-					.onOpenURL(perform: _handleURL)
-					.transition(.move(edge: .top).combined(with: .opacity))
+			Group {
+				if let version = updates.required {
+					OfuqUpdateRequiredView(version: version, updates: updates)
+				} else if !updates.checked {
+					ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+				} else {
+					VStack {
+						ExtractHeaderView(extractManager: extractManager)
+							.transition(.move(edge: .top).combined(with: .opacity))
+						DownloadHeaderView(downloadManager: downloadManager)
+							.transition(.move(edge: .top).combined(with: .opacity))
+						VariedTabbarView()
+							.environment(\.managedObjectContext, storage.context)
+							.transition(.move(edge: .top).combined(with: .opacity))
+					}
+					.animation(.smooth, value: downloadManager.manualDownloads.description)
+					.animation(.smooth, value: extractManager.extractItems.description)
+					.onAppear {
+						if let url = pendingURL {
+							pendingURL = nil
+							_handleURL(url)
+						}
+					}
+				}
 			}
-			.animation(.smooth, value: downloadManager.manualDownloads.description)
-            .animation(.smooth, value: extractManager.extractItems.description)
+			.task(id: scenePhase) {
+				guard scenePhase == .active else { return }
+				await updates.monitor()
+			}
+			.onOpenURL { url in
+				guard updates.required == nil else { return }
+				if updates.checked { _handleURL(url) } else { pendingURL = url }
+			}
+			.onChange(of: updates.required) { version in
+				if version != nil { pendingURL = nil }
+			}
 			.onReceive(accentColorManager.objectWillChange) { _ in
 				accentColorManager.updateGlobalTintColor()
 			}
@@ -61,6 +88,7 @@ struct FeatherApp: App {
 	}
 
 	private func _handleURL(_ url: URL) {
+		guard updates.checked, updates.required == nil else { return }
 		// Ofuq only registers "ofuq://", so it never competes with the original Ksign for "ksign://" links
 		// when both apps are installed. A "ksign://" link that still reaches Ofuq is handled the same way.
 		if url.scheme == "ofuq" || url.scheme == "ksign" {
@@ -103,7 +131,10 @@ struct FeatherApp: App {
 		UIAlertController.showAlertWithCancel(
 			title: title,
 			message: host,
-			actions: [UIAlertAction(title: .localized("Continue"), style: .default) { _ in action() }]
+			actions: [UIAlertAction(title: .localized("Continue"), style: .default) { _ in
+					guard updates.checked, updates.required == nil else { return }
+					action()
+				}]
 		)
 	}
 
