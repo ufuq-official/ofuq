@@ -39,7 +39,16 @@ struct StoreApp: Identifiable, Hashable {
 		self.app = app
 		// Some sources reuse one bundle ID and download URL for differently named apps.
 		let bundle = app.id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		let identity = bundle.isEmpty ? (app.currentDownloadUrl?.absoluteString ?? ((source.artworkScope ?? source.id ?? "") + ":" + (app.artworkItemID ?? app.artworkBundleID ?? app.uuid.uuidString))) : bundle
+		let identity: String
+		if !bundle.isEmpty {
+			identity = bundle
+		} else if let download = app.currentDownloadUrl {
+			identity = download.absoluteString
+		} else {
+			let scope = source.artworkScope ?? source.id ?? ""
+			let row = [app.artworkItemID, app.artworkBundleID].compactMap { $0 }.first { !$0.isEmpty }
+			identity = scope + ":" + (row ?? app.uuid.uuidString)
+		}
 		let title = StoreSearch.normalizedName(app.currentName)
 		self.id = identity + "\u{1}" + (title.isEmpty ? app.currentName : title)
 		self.isFeatured = isFeatured

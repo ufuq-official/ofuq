@@ -70,7 +70,7 @@ actor SmartIconService {
         resolver = IconResolver(cache: IconCache(directory: folder), http: IconHTTP(),
                                 decode: { IconValidator.decode($0, target: $1) },
                                 local: { await Self.importedIcon($0) })
-        Task { self.startMonitor() }
+        Task { await self.startMonitor() }
     }
 
     private func startMonitor() {
