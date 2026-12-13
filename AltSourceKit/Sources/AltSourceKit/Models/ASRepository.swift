@@ -32,6 +32,8 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
     public var userInfo: UserInfo?
 
     // apps, news etc.
+    /// Opaque local cache namespace. It is never shown or sent to an artwork provider.
+    public var artworkScope: String?
     public var apps: [App]
     public var featuredApps: [App.ID]?
     public var news: [News]?
@@ -139,6 +141,11 @@ extension ASRepository {
         public var id: String?
         public var name: String?
         public var alternateNames: [String] = []
+        public var artworkBundleID: String?
+        public var artworkItemID: String?
+        public var artworkStoreID: Int64?
+        public var artworkPlatform: String?
+        public var alternateIconURLs: [URL] = []
 
         public var subtitle: String?
         public var description: String?
@@ -281,7 +288,24 @@ extension ASRepository {
 
             self.localizedDescription = container.lenientString(forKey: .localizedDescription)
 
+            // Keep the supplied link intact. Resolution and cache decisions belong to the UI.
             self.iconURL = container.lenientURL(forKey: .iconURL)
+            for key in [CodingKeys.iconUrl, .icon, .artworkURL, .artworkUrl, .artworkUrl512, .artworkUrl100] where container.contains(key) {
+                guard let url = container.lenientURL(forKey: key) else { continue }
+                if self.iconURL == nil { self.iconURL = url }
+                else if self.iconURL != url && !alternateIconURLs.contains(url) { alternateIconURLs.append(url) }
+            }
+            self.artworkBundleID = id ?? container.lenientString(forKey: .bundleId)
+            self.artworkItemID = container.lenientString(forKey: .sourceItemID)
+                ?? container.lenient(Int64.self, forKey: .sourceItemID).map(String.init)
+            self.artworkPlatform = container.lenientString(forKey: .platform)
+                ?? container.lenientString(forKey: .console)
+            for key in [CodingKeys.appStoreID, .appStoreId, .trackId, .itunesId] where container.contains(key) {
+                if let value = container.lenient(Int64.self, forKey: key) ?? container.lenientString(forKey: key).flatMap(Int64.init), value > 0 {
+                    artworkStoreID = value
+                    break
+                }
+            }
 
             self.tintColor = container.lenient(Color.self, forKey: .tintColor)
 
@@ -365,6 +389,9 @@ extension ASRepository {
         public enum CodingKeys: String, CodingKey {
             case id = "bundleIdentifier"
             case name, subtitle, description, localizedNames, aliases
+            case iconUrl, icon, artworkURL, artworkUrl, artworkUrl512, artworkUrl100
+            case bundleId, platform, console, appStoreID, appStoreId, trackId, itunesId
+            case sourceItemID = "id"
             case developer = "developerName"
             case versions, version, versionDate, versionDescription, downloadURL,
                 localizedDescription, iconURL, tintColor, size, category, beta

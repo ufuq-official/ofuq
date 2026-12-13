@@ -10,42 +10,6 @@ import AltSourceKit
 import NukeUI
 import Nuke
 
-// MARK: - Icon
-struct StoreAppIcon: View {
-	let url: URL?
-	var size: CGFloat = 60
-
-	var body: some View {
-		Group {
-			if let url {
-				LazyImage(request: .icon(url, size: size)) { state in
-					if let image = state.image {
-						image.appIconStyle(size: size)
-					} else {
-						_placeholder
-					}
-				}
-				// Scrolled past before it arrived: it still finishes (slowly), so it is cached for next time.
-				.onDisappear(.lowerPriority)
-			} else {
-				_placeholder
-			}
-		}
-		.frame(width: size, height: size)
-	}
-
-	private var _placeholder: some View {
-		RoundedRectangle(cornerRadius: size * 0.2337, style: .continuous)
-			.fill(Color(uiColor: .tertiarySystemFill))
-			.overlay {
-				Image("LaunchLogo")
-					.resizable().scaledToFit().padding(size * 0.17)
-					.accessibilityHidden(true)
-			}
-			.frame(width: size, height: size)
-	}
-}
-
 // MARK: - Screenshot
 struct StoreScreenshot: View {
 	let url: URL
@@ -271,7 +235,7 @@ struct StoreAppRow: View {
 
 	var body: some View {
 		HStack(spacing: 14) {
-			StoreAppIcon(url: item.app.iconURL, size: iconSize)
+			StoreAppIcon(app: item.app, source: item.source, isGame: item.isGame, size: iconSize)
 
 			VStack(alignment: .leading, spacing: 3) {
 				Text(item.name)
@@ -341,12 +305,12 @@ struct StoreFeatureCard: View {
 				endPoint: .bottomTrailing
 			)
 
-			StoreAppIcon(url: item.app.iconURL, size: 280)
+			StoreAppIcon(app: item.app, source: item.source, isGame: item.isGame, size: 280)
 				.blur(radius: 60)
 				.opacity(0.5)
 
 			if shots.isEmpty {
-				StoreAppIcon(url: item.app.iconURL, size: 150)
+				StoreAppIcon(app: item.app, source: item.source, isGame: item.isGame, size: 150)
 					.rotationEffect(.degrees(-8))
 					.shadow(color: .black.opacity(0.45), radius: 22, x: 0, y: 14)
 					.offset(y: -height * 0.17)
@@ -384,7 +348,7 @@ struct StoreFeatureCard: View {
 			.frame(maxWidth: .infinity, alignment: .leading)
 
 			HStack(spacing: 12) {
-				StoreAppIcon(url: item.app.iconURL, size: 46)
+				StoreAppIcon(app: item.app, source: item.source, isGame: item.isGame, size: 46)
 
 				VStack(alignment: .leading, spacing: 2) {
 					Text(item.name)
@@ -428,7 +392,7 @@ struct StoreCategoryTile: View {
 		.overlay(alignment: .bottomTrailing) {
 			Group {
 				if let lead {
-					StoreAppIcon(url: lead.app.iconURL, size: 62)
+					StoreAppIcon(app: lead.app, source: lead.source, isGame: lead.isGame, size: 62)
 				} else {
 					Image(systemName: collection.symbol)
 						.font(.system(size: 40, weight: .bold))

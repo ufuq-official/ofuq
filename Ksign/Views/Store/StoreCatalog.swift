@@ -39,7 +39,7 @@ struct StoreApp: Identifiable, Hashable {
 		self.app = app
 		// Some sources reuse one bundle ID and download URL for differently named apps.
 		let bundle = app.id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-		let identity = bundle.isEmpty ? (app.currentDownloadUrl?.absoluteString ?? "") : bundle
+		let identity = bundle.isEmpty ? (app.currentDownloadUrl?.absoluteString ?? ((source.artworkScope ?? source.id ?? "") + ":" + (app.artworkItemID ?? app.artworkBundleID ?? app.uuid.uuidString))) : bundle
 		let title = StoreSearch.normalizedName(app.currentName)
 		self.id = identity + "\u{1}" + (title.isEmpty ? app.currentName : title)
 		self.isFeatured = isFeatured
@@ -703,34 +703,8 @@ final class StoreCatalog: ObservableObject {
 				self.browseByCategory = result.browseByCategory
 				// Last: `apps` is the published value the screens observe.
 				self.apps = result.apps
-				self._prefetchFirstIcons()
 			}
 		}
-	}
-
-	/// The icons the Today, Apps and Games tabs show first are fetched ahead, so they are there when the
-	/// tab opens. Only the first ones: the sources have tens of thousands of apps.
-	private func _prefetchFirstIcons() {
-		// The rows on screen when Apps or Games opens, and the Today tab's top lists: ready to show at once.
-		let firstRows: [ArraySlice<StoreApp>] = [
-			nonGames.prefix(12),
-			games.prefix(12),
-			topApps.prefix(4),
-			topGames.prefix(4),
-		]
-		IconPrefetcher.prepare(firstRows.joined().compactMap(\.app.iconURL))
-
-		let lists: [ArraySlice<StoreApp>] = [
-			todayStories[...],
-			topApps.prefix(24),
-			topGames.prefix(24),
-			nonGames.prefix(24),
-			games.prefix(24),
-			suggestions.prefix(12),
-		]
-		var seen = Set<URL>()
-		let urls = lists.joined().compactMap(\.app.iconURL).filter { seen.insert($0).inserted }
-		IconPrefetcher.prefetch(urls)
 	}
 
 	private func _isLatest(_ generation: Int) -> Bool {
