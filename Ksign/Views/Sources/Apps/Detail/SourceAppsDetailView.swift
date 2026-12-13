@@ -67,30 +67,30 @@ struct SourceAppsDetailView: View {
                     Divider()
                 }
 				
-				if
-					let currentVer = app.currentVersion,
-					let whatsNewDesc = app.currentAppVersion?.localizedDescription
-				{
+				if let currentVer = app.currentVersion,
+				   app.currentAppVersion?.localizedDescription != nil || app.versions?.isEmpty == false {
 					NBSection(.localized("What's New")) {
-						AppVersionInfo(
-							version: currentVer,
-							date: app.currentDate?.date,
-							description: whatsNewDesc
-						)
-                        if let versions = app.versions {
-                            NavigationLink(
-                                destination: VersionHistoryView(app: app, versions: versions)
-                                    .navigationTitle(.localized("Version History"))
-                                    .navigationBarTitleDisplayMode(.large)
-                            ) {
-                                Text(.localized("Version History"))
-                            }
-                        }
+						if let whatsNewDesc = app.currentAppVersion?.localizedDescription {
+							AppVersionInfo(
+								version: currentVer,
+								date: app.currentDate?.date,
+								description: whatsNewDesc
+							)
+						}
+						// A source can offer previous releases without release notes.
+						if let versions = app.versions, !versions.isEmpty {
+							NavigationLink(
+								destination: VersionHistoryView(app: app, versions: versions)
+									.navigationTitle(.localized("Version History"))
+									.navigationBarTitleDisplayMode(.large)
+							) {
+								Text(.localized("Version History"))
+							}
+						}
 					}
-					
 					Divider()
 				}
-				
+
 				if let appDesc = app.localizedDescription {
 					NBSection(.localized("Description")) {
 						VStack(alignment: .leading, spacing: 2) {

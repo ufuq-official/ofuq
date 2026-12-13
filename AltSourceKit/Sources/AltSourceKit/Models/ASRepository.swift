@@ -266,6 +266,12 @@ extension ASRepository {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             // Ofuq: a malformed optional field is left out instead of rejecting the app (and so the source).
             self.id = container.lenientString(forKey: .id)
+            let hasIPAField = container.contains(.ipaUrl)
+            if hasIPAField, id?.isEmpty != false,
+               let bundle = container.lenientString(forKey: .bundleId)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !bundle.isEmpty {
+                self.id = bundle
+            }
             // Some feeds supply translated titles alongside (or instead of) a plain name.
             let titles = container.lenient([String: String].self, forKey: .name) ?? [:]
             let localized = container.lenient([String: String].self, forKey: .localizedNames) ?? [:]
@@ -295,6 +301,22 @@ extension ASRepository {
 
             self.localizedDescription = container.lenientString(forKey: .localizedDescription)
 
+            // JOM puts the current release on the app itself. Keep it at index zero
+            // so previousVersions can never silently replace the current download.
+            if hasIPAField {
+                downloadURL = downloadURL ?? container.ipaDownloadURL(forKey: .ipaUrl)
+                localizedDescription = localizedDescription ?? container.lenientString(forKey: .note)
+                versionDate = versionDate ?? container.lenient(DateParsed.self, forKey: .updatedAt)
+                    ?? container.lenient(DateParsed.self, forKey: .addedAt)
+                if versions?.isEmpty != false, let latestURL = downloadURL,
+                   let previous = container.lossyArray(Version.self, forKey: .previousVersions),
+                   !previous.isEmpty, var current = try? Version(from: decoder) {
+                    current.downloadURL = latestURL
+                    current.date = versionDate
+                    versions = [current] + previous
+                }
+            }
+
             // Keep the supplied link intact. Resolution and cache decisions belong to the UI.
             for key in [CodingKeys.iconURL, .iconUrl, .icon, .artworkURL, .artworkUrl, .artworkUrl512, .artworkUrl100, .artworkUrl60] where container.contains(key) {
                 guard let text = container.lenientString(forKey: key), !text.isEmpty, text.utf8.count <= 4096 else { continue }
@@ -319,6 +341,14 @@ extension ASRepository {
                 (try? container.decodeIfPresent(Int64.self, forKey: .size))
                 ?? (try? container.decodeIfPresent(String.self, forKey: .size))
                 .flatMap { Int64($0) }
+
+            if hasIPAField, size == nil, let text = container.lenientString(forKey: .size) {
+                let parts = text.split(whereSeparator: { $0.isWhitespace })
+                if parts.count == 2, parts[1].uppercased() == "MB",
+                   let mb = Double(parts[0]), mb.isFinite, mb >= 0 {
+                    size = Int64(exactly: (mb * 1_000_000).rounded())
+                }
+            }
 
             self.category = container.lenientString(forKey: .category)
 
@@ -398,6 +428,7 @@ extension ASRepository {
             case iconUrl, icon, artworkURL, artworkUrl, artworkUrl512, artworkUrl100, artworkUrl60
             case bundleId, platform, console, appStoreID, appStoreId, trackId, itunesId
             case sourceItemID = "id"
+            case ipaUrl, previousVersions, note, updatedAt, addedAt
             case developer = "developerName"
             case versions, version, versionDate, versionDescription, downloadURL,
                 localizedDescription, iconURL, tintColor, size, category, beta
@@ -532,6 +563,7 @@ extension ASRepository {
                 self.date = container.lenient(DateParsed.self, forKey: .date)
                 self.localizedDescription = container.lenientString(forKey: .localizedDescription)
                 self.downloadURL = container.lenientURL(forKey: .downloadURL)
+                    ?? container.ipaDownloadURL(forKey: .ipaUrl)
                 self.size =
                     (try? container.decodeIfPresent(UInt.self, forKey: .size))
                     ?? (try? container.decodeIfPresent(String.self, forKey: .size))
@@ -548,7 +580,7 @@ extension ASRepository {
             public enum CodingKeys: String, CodingKey {
                 case version
                 case build = "buildVersion"
-                case date, localizedDescription, downloadURL, size, minOSVersion, sha256
+                case date, localizedDescription, downloadURL, ipaUrl, size, minOSVersion, sha256
             }
         }
     }
