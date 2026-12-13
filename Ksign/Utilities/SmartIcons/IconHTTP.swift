@@ -167,7 +167,10 @@ actor IconHTTP {
     typealias Transport = @Sendable (URL, Int) async throws -> IconResponse
     private let transport: Transport
     private let pause: @Sendable (TimeInterval) async throws -> Void
+    private let transfers = IconRequestQueue<Result<IconResponse, IconFailure>>()
     private var blockedUntil: [String: Date] = [:]
+    private var consecutive: [String: Int] = [:]
+    private var nextImage: [String: Date] = [:]
     private var nextLookup = Date.distantPast
     private(set) var requests = 0
     private(set) var failures: [String: Int] = [:]
@@ -179,6 +182,19 @@ actor IconHTTP {
     }
 
     func get(_ url: URL, json: Bool = false) async throws -> IconResponse {
+        guard IconAddress.allowed(url) else { throw IconFailure.invalidURL }
+        let key = (json ? "metadata:" : "image:") + url.absoluteString
+        let response = await transfers.load(key) { [self] in
+            do { return .success(try await fetch(url, json: json)) }
+            catch is CancellationError { return nil }
+            catch let failure as IconFailure { return .failure(failure) }
+            catch { return .failure(.transport((error as NSError).code)) }
+        }
+        guard let response, !Task.isCancelled else { throw CancellationError() }
+        return try response.get()
+    }
+
+    private func fetch(_ url: URL, json: Bool) async throws -> IconResponse {
         let limit = json ? 512 * 1024 : IconTransport.maxBytes
         var target = url
         var redirects = 0
@@ -192,6 +208,13 @@ actor IconHTTP {
                 let wait = nextLookup.timeIntervalSinceNow
                 if wait > 0 { try await pause(wait); continue }
                 nextLookup = Date().addingTimeInterval(3.3)
+            } else {
+                let now = Date()
+                let start = max(nextImage[host] ?? now, now)
+                nextImage[host] = start.addingTimeInterval(0.05)
+                if start > now { try await pause(start.timeIntervalSince(now)) }
+                try Task.checkCancellation()
+                if (blockedUntil[host] ?? .distantPast) > Date() { throw IconFailure.http(429) }
             }
             do {
                 requests += 1
@@ -211,13 +234,23 @@ actor IconHTTP {
                 guard response.data.count <= limit else { throw IconFailure.oversized }
                 let mimeOK = json ? response.mime.contains("json") || response.mime == "text/javascript" : response.mime.hasPrefix("image/")
                 guard mimeOK && !response.data.isEmpty else { throw IconFailure.invalidContent }
+                consecutive[host] = nil
                 return response
             } catch {
                 if Task.isCancelled || (error as? URLError)?.code == .cancelled { throw CancellationError() }
                 let failure = (error as? IconFailure) ?? IconFailure.transport((error as NSError).code)
                 failures[String(describing: failure), default: 0] += 1
                 guard failure.temporary, retries < 2, (blockedUntil[host] ?? .distantPast) <= Date(),
-                      failure != .transport(NSURLErrorNotConnectedToInternet) else { throw failure }
+                      failure != .transport(NSURLErrorNotConnectedToInternet) else {
+                    if failure == .http(403) || failure.temporary {
+                        consecutive[host, default: 0] += 1
+                        if consecutive[host, default: 0] >= 4 {
+                            blockedUntil[host] = max(blockedUntil[host] ?? .distantPast, Date().addingTimeInterval(45))
+                            consecutive[host] = nil
+                        }
+                    }
+                    throw failure
+                }
                 try await pause(0.4 * pow(2.0, Double(retries)))
                 retries += 1
             }

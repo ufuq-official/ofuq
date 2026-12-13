@@ -145,7 +145,11 @@ extension ASRepository {
         public var artworkItemID: String?
         public var artworkStoreID: Int64?
         public var artworkPlatform: String?
-        public var alternateIconURLs: [URL] = []
+        // URL objects retain a parsed representation. Keep the source strings until a row
+        // actually appears, especially for feeds with tens of thousands of entries.
+        private var originalArtwork: String?
+        private var otherArtwork: [String] = []
+        public var alternateIconURLs: [URL] { otherArtwork.compactMap(URL.asLenient) }
 
         public var subtitle: String?
         public var description: String?
@@ -164,7 +168,10 @@ extension ASRepository {
 
         public var localizedDescription: String?
 
-        public var iconURL: URL?
+        public var iconURL: URL? {
+            get { originalArtwork.flatMap(URL.asLenient) }
+            set { originalArtwork = newValue?.absoluteString }
+        }
 
         public var tintColor: Color?
 
@@ -283,11 +290,10 @@ extension ASRepository {
             self.localizedDescription = container.lenientString(forKey: .localizedDescription)
 
             // Keep the supplied link intact. Resolution and cache decisions belong to the UI.
-            self.iconURL = container.lenientURL(forKey: .iconURL)
-            for key in [CodingKeys.iconUrl, .icon, .artworkURL, .artworkUrl, .artworkUrl512, .artworkUrl100] where container.contains(key) {
-                guard let url = container.lenientURL(forKey: key) else { continue }
-                if self.iconURL == nil { self.iconURL = url }
-                else if self.iconURL != url && !alternateIconURLs.contains(url) { alternateIconURLs.append(url) }
+            for key in [CodingKeys.iconURL, .iconUrl, .icon, .artworkURL, .artworkUrl, .artworkUrl512, .artworkUrl100, .artworkUrl60] where container.contains(key) {
+                guard let text = container.lenientString(forKey: key), !text.isEmpty, text.utf8.count <= 4096 else { continue }
+                if originalArtwork == nil { originalArtwork = text }
+                else if originalArtwork != text && !otherArtwork.contains(text) { otherArtwork.append(text) }
             }
             self.artworkBundleID = id ?? container.lenientString(forKey: .bundleId)
             self.artworkItemID = container.lenientString(forKey: .sourceItemID)
@@ -380,7 +386,7 @@ extension ASRepository {
         public enum CodingKeys: String, CodingKey {
             case id = "bundleIdentifier"
             case name, subtitle, description, localizedNames, aliases
-            case iconUrl, icon, artworkURL, artworkUrl, artworkUrl512, artworkUrl100
+            case iconUrl, icon, artworkURL, artworkUrl, artworkUrl512, artworkUrl100, artworkUrl60
             case bundleId, platform, console, appStoreID, appStoreId, trackId, itunesId
             case sourceItemID = "id"
             case developer = "developerName"
