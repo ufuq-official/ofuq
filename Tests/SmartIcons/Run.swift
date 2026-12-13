@@ -140,6 +140,14 @@ struct Tests {
             check((try? await http.get(imageURL)) == nil, "reject HTML / private redirect / byte overflow")
         }
         let record = #"{"results":[{"trackId":42,"trackName":"Reader","bundleId":"com.example.reader","trackViewUrl":"https://apps.apple.com/us/app/reader/id42","artworkUrl512":"https://is1.mzstatic.com/512.jpg","artworkUrl60":"https://is1.mzstatic.com/60.jpg"}]}"#
+        let shared = IconHTTP(transport: { _,_ in
+            try await Task.sleep(nanoseconds: 40_000_000)
+            return IconResponse(status: 200, data: Data([1]), mime: "image/png")
+        })
+        async let card = shared.get(imageURL)
+        async let row = shared.get(imageURL)
+        _ = try await (card, row)
+        check(await shared.requests == 1, "one URL transfer across sizes and rows")
         let api = IconHTTP(transport: { _,_ in IconResponse(status: 200, data: Data(record.utf8), mime: "text/javascript") })
         let disabled = AppStoreIconProvider(http: api, permitted: [])
         check(try await disabled.candidates(item).isEmpty, "no license")
@@ -192,6 +200,30 @@ struct Tests {
         let cin = IconIdentity(scope: "f", itemID: "11", bundle: "com.shabakaty.cinemanaa", title: "Cinemana")
         check(await warm.resolve(cin, key: "789", options: IconOptions(), target: 256)?.provider == .official, "managed fallback")
         check(await warm.resolve(cin, key: "666", options: IconOptions(canEnhance: false), target: 256) == nil, "Wi-Fi only")
+        let psp = IconIdentity(scope: "alt", itemID: "x", bundle: "com.ikiraplus-psp.godofwarghostofsparta",
+                               title: "God Of War: Ghost of Sparta", version: "1.0.0", game: true)
+        check(await warm.resolve(psp, key: "102", options: IconOptions(), target: 256)?.provider == .game,
+              "matched PSP edition on second feed")
+        let low = fixture(64)
+        let lowHTTP = IconHTTP(transport: { url,_ in
+            IconResponse(status: 200, data: url == imageURL ? low : bytes, mime: "image/png")
+        })
+        let alternate = IconIdentity(scope: "f", itemID: "81", bundle: "com.example.reader", title: "Reader",
+                                     urls: [imageURL, URL(string: "https://other.example.net/b.png")!])
+        let selected = await make(lowHTTP).resolve(alternate, key: "82", options: IconOptions(), target: 256)
+        check(selected?.bitmap.width == 512 && alternate.urls.first == imageURL, "upgrade small source icon, retain original")
+        let custom = IconIdentity(scope: "f", itemID: "201", bundle: "com.burbn.ofuqgram", title: "ofuqgram",
+                                  urls: [imageURL])
+        check(await warm.resolve(custom, key: "201", options: IconOptions(), target: 256)?.provider == .custom,
+              "admin artwork wins")
+        let interrupted = IconHTTP(transport: { _,_ in
+            try await Task.sleep(nanoseconds: 3_000_000)
+            throw IconFailure.transport(NSURLErrorNetworkConnectionLost)
+        }, pause: { _ in })
+        let interruptedResolver = IconResolver(cache: IconCache(directory: folder), http: interrupted,
+                                               decode: { decode($0, $1) }, local: { _ in bytes })
+        check(await interruptedResolver.resolve(item, key: "202", options: IconOptions(), target: 256)?.provider == .local,
+              "connection lost during request, local recovery")
         let short = IconRecord(item: item, ttl: 60)
         checked.put(short, key: "aaa")
         check(checked.read("aaa", now: Date().addingTimeInterval(61)) == nil, "expiry")

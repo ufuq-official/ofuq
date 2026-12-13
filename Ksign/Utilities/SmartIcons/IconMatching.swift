@@ -142,9 +142,9 @@ enum IconMatching {
 enum IconCatalog {
     private static let base = "https://raw.githubusercontent.com/ufuq-official/ipa/main/icons/"
     private static func entry(_ provider: IconProvider, _ name: String, _ bundle: String, _ file: String,
-                              platform: GamePlatform? = nil) -> ArtworkCandidate {
+                              platform: GamePlatform? = nil, edition: String? = nil) -> ArtworkCandidate {
         ArtworkCandidate(provider: provider, url: URL(string: base + file + ".png")!,
-                         title: name, bundle: bundle, platform: platform, edition: platform == nil ? nil : "1")
+                         title: name, bundle: bundle, platform: platform, edition: edition)
     }
     static let approved: [ArtworkCandidate] = [
         entry(.custom, "ofuqgram", "com.burbn.ofuqgram", "ofuqgram"),
@@ -152,8 +152,13 @@ enum IconCatalog {
         entry(.official, "Cinemana X", "com.foox.cinemanaa.x", "com-foox-cinemanaa-x-87a16b9c"),
         entry(.official, "HiTV", "com.hitv.com", "hitv"),
         entry(.official, "HiTV PRO", "com.cinee.trend1", "hitv-pro"),
-        entry(.game, "God of War: Chains of Olympus", "com.msssh.gowchains", "com-msssh-gowchains-3457f835", platform: .psp),
-        entry(.game, "God of War: Ghost of Sparta", "com.msssh.gowsparta", "com-msssh-gowsparta-187f0542", platform: .psp)
+        entry(.game, "God of War: Chains of Olympus", "com.msssh.gowchains", "com-msssh-gowchains-3457f835", platform: .psp, edition: "1"),
+        entry(.game, "God of War: Ghost of Sparta", "com.msssh.gowsparta", "com-msssh-gowsparta-187f0542", platform: .psp, edition: "1"),
+        // Reviewed PSP editions from the second feed. Never infer this relationship by title alone.
+        entry(.game, "God of War: Chains of Olympus", "com.ikiraplus-psp.godofwarchainsofolympus",
+              "com-msssh-gowchains-3457f835", platform: .psp, edition: "1.0.0"),
+        entry(.game, "God of War: Ghost of Sparta", "com.ikiraplus-psp.godofwarghostofsparta",
+              "com-msssh-gowsparta-187f0542", platform: .psp, edition: "1.0.0")
     ]
     static func choices(for item: IconIdentity) -> [ArtworkCandidate] {
         approved.filter { !$0.bundle.isEmpty && $0.bundle.lowercased() == item.bundle }
