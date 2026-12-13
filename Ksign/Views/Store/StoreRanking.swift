@@ -2,12 +2,8 @@
 //  StoreRanking.swift
 //  Ofuq
 //
-//  The order of the Browse lists (Search tab): well-known apps first, one entry per app.
-//
-//  - One entry per app: sources list the same app many times (Instagram, Instagram Rocket, Instagram 350.1,
-//    "انستا بلس"…). The top lists show only the newest of them. Search and "Newest" still show every one.
-//    It is the same app when the bundle ID is the app's own (com.burbn.instagram) or when the name without
-//    version numbers and words like "plus", "++", "mod" is one of the app's names (English or Arabic).
+//  Browse orders every source row. Families support sorting, categorisation and
+//  bilingual search without changing the number of entries.
 //  - Well-known apps first: the App Store does not publish download counts, so each list has a fixed order
 //    of the apps most people download (popular free apps and games worldwide and in Iraq). Apps that are not
 //    in the order follow, newest first.
@@ -155,12 +151,6 @@ enum StoreRanking {
 
 	// MARK: Lists
 
-	/// One entry per app, the first one of each (lists are newest first, so the newest).
-	static func newestOnly(_ items: [StoreApp]) -> [StoreApp] {
-		var seen = Set<String>()
-		return items.filter { seen.insert(_identity(of: $0)).inserted }
-	}
-
 	/// Well-known apps first, then the remaining entries in their original order.
 	static func arrange(_ items: [StoreApp], by order: [String]) -> [StoreApp] {
 		guard !order.isEmpty else { return items }
@@ -186,17 +176,6 @@ enum StoreRanking {
 				return lhs.offset < rhs.offset
 			}
 			.map { $0.item }
-	}
-
-	/// What makes two entries the same app in a Browse list.
-	private static func _identity(of item: StoreApp) -> String {
-		if let family = item.family {
-			return "family:" + family
-		}
-		if !item.baseName.isEmpty {
-			return "name:" + item.baseName
-		}
-		return "id:" + item.id
 	}
 
 	// MARK: Orders

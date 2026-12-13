@@ -18,7 +18,8 @@ struct VersionHistoryView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
-                ForEach(versions) { version in
+                ForEach(versions.indices, id: \.self) { index in
+                    let version = versions[index]
                     AppVersionInfo(
                         version: version.version,
                         date: version.date?.date,
