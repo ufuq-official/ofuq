@@ -44,8 +44,17 @@ final class CertificateFileHandler: NSObject {
 		let destinationURL = try await _directory()
 
 		try _fileManager.createDirectory(at: destinationURL, withIntermediateDirectories: true)
-		try _fileManager.copyItem(at: _key, to: destinationURL.appendingPathComponent(_key.lastPathComponent))
-		try _fileManager.copyItem(at: _provision, to: destinationURL.appendingPathComponent(_provision.lastPathComponent))
+		do {
+			// Storage looks up lower-case extensions, including for imports from Windows.
+			for file in [_key, _provision] {
+				let name = file.deletingPathExtension().lastPathComponent
+				let target = destinationURL.appendingPathComponent(name).appendingPathExtension(file.pathExtension.lowercased())
+				try _fileManager.copyItem(at: file, to: target)
+			}
+		} catch {
+			try? _fileManager.removeItem(at: destinationURL)
+			throw error
+		}
 	}
 	
 	func addToDatabase() async throws {
