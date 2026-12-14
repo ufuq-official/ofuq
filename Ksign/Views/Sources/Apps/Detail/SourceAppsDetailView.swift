@@ -48,8 +48,15 @@ struct SourceAppsDetailView: View {
 						
 						Spacer()
 						
-						// Ofuq: one tap install; "Download Only" stays in the button's menu.
-						StoreInstallButton(app: app)
+						// Ofuq: one tap install; "Download Only" stays in the button's menu. While it downloads,
+						// how far it is and how fast.
+						HStack(spacing: 10) {
+							StoreInstallButton(app: app)
+							StoreRowSubtitle(app: app)
+								.font(.caption)
+								.foregroundStyle(.secondary)
+								.lineLimit(1)
+						}
 					}
 					.lineLimit(2)
 					.frame(maxWidth: .infinity, alignment: .leading)

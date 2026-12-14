@@ -15,6 +15,7 @@ import SwiftUI
 import Combine
 import CoreData
 import AltSourceKit
+import UserNotifications
 
 extension Notification.Name {
 	/// Posted on the main queue when a downloaded package was imported. `object` is the download id.
@@ -64,6 +65,10 @@ final class StoreInstaller: ObservableObject {
 	private var _pending: [String: Pending] = [:]
 	private var _claimedImports = Set<String>()
 	private var _cancellables = Set<AnyCancellable>()
+	/// Ofuq: an app signed while Ofuq was in the background (its signed UUID). A notification says it is
+	/// ready; its install sheet opens when Ofuq is on screen again.
+	private var _deferredInstall: String?
+	private static let _readyNotificationID = "ofuq.readyToInstall"
 
 	private init() {
 		// Both notifications are posted on the main queue, and are handled right away so the
@@ -98,6 +103,20 @@ final class StoreInstaller: ObservableObject {
 					for id in lost where self.phases[id] == .downloading && DownloadManager.shared.getDownload(by: id) == nil {
 						self._finish(id)
 					}
+				}
+			}
+			.store(in: &_cancellables)
+
+		// Ofuq: back on screen (from the "ready to install" notification, or the Home Screen): the app signed
+		// meanwhile opens its install sheet.
+		NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)
+			.sink { [weak self] _ in
+				guard let self, let signedUUID = self._deferredInstall else { return }
+				self._deferredInstall = nil
+				UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self._readyNotificationID])
+				// Lets the screen finish appearing before a sheet opens.
+				DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+					self?._presentInstall(signedUUID: signedUUID)
 				}
 			}
 			.store(in: &_cancellables)
@@ -335,12 +354,31 @@ final class StoreInstaller: ObservableObject {
 		UIImpactFeedbackGenerator(style: .light).impactOccurred()
 		_pending[id] = Pending(bundleID: bundleID, certificateUUID: certificateUUID, started: Date())
 		phases[id] = .downloading
+		Self._askForNotificationsOnce()
 		_ = DownloadManager.shared.startDownload(from: url, id: id)
+		// Ofuq: saved with the download, so that if Ofuq is closed before it finishes, the download continues
+		// at the next launch and the app is still signed and installed (see `restoreInstall`).
+		DownloadStore.setInstall(
+			DownloadStore.InstallContext(bundleID: bundleID, certificateUUID: certificateUUID),
+			for: id
+		)
+	}
+
+	/// Ofuq: an Install whose download was not finished when Ofuq was closed continues at launch (see
+	/// DownloadManager.restoreSavedDownloads): once downloaded, the app is signed with the certificate
+	/// confirmed at the time, and installed.
+	func restoreInstall(id: String, bundleID: String?, certificateUUID: String) {
+		guard _pending[id] == nil else { return }
+		_pending[id] = Pending(bundleID: bundleID, certificateUUID: certificateUUID, started: Date())
+		phases[id] = .downloading
 	}
 
 	private func _didImport(_ id: String, attempt: Int = 0) {
 		guard let pending = _pending[id] else { return }
 		phases[id] = .signing
+		// Ofuq: signing goes on when the user leaves Ofuq (silent audio, see BackgroundAudioManager), so the app
+		// is ready, with its notification, when they come back.
+		BackgroundAudioManager.shared.hold(Self._keepAwakeReason(id, pending))
 
 		guard let imported = _latestImported(since: pending.started, bundleID: pending.bundleID) else {
 			// The database can take a moment to show the new app.
@@ -506,6 +544,15 @@ final class StoreInstaller: ObservableObject {
 			return
 		}
 
+		// Ofuq: signed while Ofuq is in the background (the user left during the download): iOS can't show the
+		// install from there. A notification says the app is ready; the install sheet opens as soon as Ofuq is
+		// on screen again.
+		if UIApplication.shared.applicationState == .background {
+			_deferredInstall = signedUUID
+			Self._notifyReadyToInstall(name: signed.name)
+			return
+		}
+
 		let target = AnyApp(base: signed)
 		if !_visibleLibraries.isEmpty {
 			libraryInstallTarget = target
@@ -519,9 +566,21 @@ final class StoreInstaller: ObservableObject {
 	}
 
 	private func _finish(_ id: String) {
+		let keepAwake = _pending[id].map { Self._keepAwakeReason(id, $0) }
 		_pending[id] = nil
 		phases[id] = nil
 		signingApps.removeAll { $0.id == id }
+		if let keepAwake {
+			// A moment more: the install sheet, or the "ready to install" notification, comes right after.
+			DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+				BackgroundAudioManager.shared.release(keepAwake)
+			}
+		}
+	}
+
+	/// Ofuq: keeps Ofuq awake while this install is signed (one reason per install).
+	private static func _keepAwakeReason(_ id: String, _ pending: Pending) -> String {
+		"signing-\(id)-\(pending.started.timeIntervalSince1970)"
 	}
 
 	// MARK: Signature check
@@ -578,6 +637,43 @@ final class StoreInstaller: ObservableObject {
 		request.predicate = NSPredicate(format: "uuid == %@", uuid)
 		request.fetchLimit = 1
 		return (try? Storage.shared.context.fetch(request))?.first
+	}
+
+	// MARK: Notifications
+
+	/// Ofuq: the first Install asks once whether Ofuq may send notifications, so it can say when an app is
+	/// ready to install while Ofuq is in the background. Allowed: Settings > App Features > notifications is
+	/// turned on too (it can be turned off there).
+	private static func _askForNotificationsOnce() {
+		let center = UNUserNotificationCenter.current()
+		center.getNotificationSettings { settings in
+			guard settings.authorizationStatus == .notDetermined else { return }
+			center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+				guard granted else { return }
+				DispatchQueue.main.async {
+					OptionsManager.shared.options.notifications = true
+					OptionsManager.shared.saveOptions()
+				}
+			}
+		}
+	}
+
+	/// Ofuq: "<app> is ready to install", shown while Ofuq is in the background. A tap opens Ofuq, which opens
+	/// the install sheet.
+	private static func _notifyReadyToInstall(name: String?) {
+		guard OptionsManager.shared.options.notifications else { return }
+		let content = UNMutableNotificationContent()
+		let appName = (name?.isEmpty == false ? name : nil) ?? String.localized("The app")
+		content.title = String.localized("%@ is ready to install", arguments: appName)
+		content.body = String.localized("Tap to open Ofuq and install it.")
+		content.sound = .default
+
+		let request = UNNotificationRequest(identifier: _readyNotificationID, content: content, trigger: nil)
+		UNUserNotificationCenter.current().add(request) { error in
+			if let error {
+				print("Could not show the ready to install notification: \(error.localizedDescription)")
+			}
+		}
 	}
 
 	// MARK: Alerts

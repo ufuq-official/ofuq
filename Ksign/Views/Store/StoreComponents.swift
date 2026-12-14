@@ -58,10 +58,8 @@ struct StoreInstallButton: View {
 
 		Group {
 			if let download {
+				// Ofuq: a tap pauses or continues the download; Cancel Download is in its menu.
 				StoreDownloadRing(download: download, style: style)
-					.onTapGesture {
-						_downloads.cancelDownload(download)
-					}
 			} else if phase == .signing {
 				Group {
 					if style == .glass {
@@ -150,13 +148,48 @@ struct StoreDownloadRing: View {
 				.trim(from: 0, to: progress)
 				.stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
 				.rotationEffect(.degrees(-90))
-			Image(systemName: download.unpackageProgress > 0 ? "archivebox.fill" : "stop.fill")
+			Image(systemName: _symbol)
 				.font(.system(size: 10, weight: .bold))
 				.foregroundStyle(tint)
 		}
 		.frame(width: 30, height: 30)
 		.contentShape(Circle())
 		.animation(.linear(duration: 0.2), value: progress)
+		// Ofuq: a tap pauses the download (what was received is kept) or continues it; a long press shows
+		// Pause/Resume and Cancel Download.
+		.onTapGesture {
+			DownloadControls.tap(download)
+		}
+		.contextMenu {
+			DownloadMenuItems(download: download)
+		}
+		.accessibilityElement(children: .ignore)
+		.accessibilityLabel(DownloadControls.accessibilityLabel(for: download))
+		.accessibilityValue(download.statusText)
+		.accessibilityAddTraits(.isButton)
+	}
+
+	/// Ofuq: pause (or stop when the server can't pause), continue, waiting for its turn or for the network.
+	private var _symbol: String {
+		DownloadControls.symbol(for: download)
+	}
+}
+
+// MARK: - Subtitle
+/// Ofuq: the line under an app's name: what it is ("version • category"), or while it downloads, how far it
+/// is and how fast ("45% • 2.4 MB/s • 3 min left"). Shows nothing when `detail` is empty and nothing downloads.
+struct StoreRowSubtitle: View {
+	let app: ASRepository.App
+	var detail: String = ""
+
+	@ObservedObject private var _downloads = DownloadManager.shared
+
+	var body: some View {
+		if let download = _downloads.getDownload(by: app.currentUniqueId) {
+			DownloadStatusText(download: download)
+		} else if !detail.isEmpty {
+			Text(detail)
+		}
 	}
 }
 
@@ -174,7 +207,7 @@ struct StoreAppRow: View {
 					.font(.body.weight(.semibold))
 					.foregroundStyle(.primary)
 					.lineLimit(1)
-				Text(item.detailLine)
+				StoreRowSubtitle(app: item.app, detail: item.detailLine)
 					.font(.subheadline)
 					.foregroundStyle(.secondary)
 					.lineLimit(1)
@@ -287,7 +320,7 @@ struct StoreFeatureCard: View {
 						.font(.subheadline.weight(.semibold))
 						.foregroundStyle(.white)
 						.lineLimit(1)
-					Text(item.detailLine)
+					StoreRowSubtitle(app: item.app, detail: item.detailLine)
 						.font(.caption)
 						.foregroundStyle(.white.opacity(0.7))
 						.lineLimit(1)

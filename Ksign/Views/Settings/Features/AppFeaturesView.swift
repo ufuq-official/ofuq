@@ -36,7 +36,7 @@ struct AppFeaturesView: View {
                     _notificationsAuthorization(enabled)
                 }
             } footer: {
-                Text(.localized("This will notify you when the download is completed."))
+                Text(.localized("Notifies you when a download is completed, and when an app from the store is signed and ready to install."))
             }
             Section {
                 Toggle(isOn: $_optionsManager.options.saveAppStoreDownloadsToDownloadsFolder) {
@@ -48,6 +48,8 @@ struct AppFeaturesView: View {
         }
         .onChange(of: _optionsManager.options) { _ in
             _optionsManager.saveOptions()
+            // Ofuq: turning "Keep app running in background" on or off applies to a download that is running.
+            BackgroundAudioManager.shared.refresh()
         }
     }
 
