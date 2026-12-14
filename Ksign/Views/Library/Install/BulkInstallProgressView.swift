@@ -18,6 +18,8 @@ struct BulkInstallProgressView: View {
     @StateObject var installer: ServerInstaller
     @State private var _isWebviewPresenting = false
     @State private var progressTask: Task<Void, Never>?
+    /// Ofuq: keeps Ofuq awake in the background while this install runs, without stopping a download's.
+    @State private var _keepAwakeReason = "install-\(UUID().uuidString)"
     
     init(app: AppInfoPresentable) {
         self.app = app
@@ -64,19 +66,19 @@ struct BulkInstallProgressView: View {
             case .completed, .broken(_):
                 progressTask?.cancel()
                 progressTask = nil
-                BackgroundAudioManager.shared.stop()
+                BackgroundAudioManager.shared.release(_keepAwakeReason)
             default:
                 break
             }
         }
         .onAppear(perform: _install)
         .onAppear {
-            BackgroundAudioManager.shared.start()
+            BackgroundAudioManager.shared.hold(_keepAwakeReason)
         }
         .onDisappear {
             progressTask?.cancel()
             progressTask = nil
-            BackgroundAudioManager.shared.stop()
+            BackgroundAudioManager.shared.release(_keepAwakeReason)
         }
     }
     

@@ -48,6 +48,8 @@ struct AppFeaturesView: View {
         }
         .onChange(of: _optionsManager.options) { _ in
             _optionsManager.saveOptions()
+            // Ofuq: turning "Keep app running in background" on or off applies to a download that is running.
+            BackgroundAudioManager.shared.refresh()
         }
     }
 

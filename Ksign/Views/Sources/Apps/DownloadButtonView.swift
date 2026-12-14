@@ -16,6 +16,8 @@ struct DownloadButtonView: View {
 	@ObservedObject private var _installer = StoreInstaller.shared
 
 	@State private var downloadProgress: Double = 0
+	@State private var isWaiting = false
+	@State private var isPaused = false
 	@State private var cancellable: AnyCancellable?
 
 	var body: some View {
@@ -29,12 +31,15 @@ struct DownloadButtonView: View {
 						.frame(width: 31, height: 31)
 						.animation(.smooth, value: downloadProgress)
 
-					Image(systemName: downloadProgress >= 0.75 ? "archivebox" : "square.fill")
+					Image(systemName: _symbol)
 						.foregroundStyle(.tint)
 						.font(.footnote).bold()
 				}
 				.onTapGesture {
-					if downloadProgress <= 0.75 {
+					// Ofuq: a paused download continues from where it stopped.
+					if currentDownload.isPaused {
+						downloadManager.resumeDownload(currentDownload)
+					} else if downloadProgress <= 0.75 {
 						downloadManager.cancelDownload(currentDownload)
 					}
 				}
@@ -75,21 +80,43 @@ struct DownloadButtonView: View {
 		.animation(.easeInOut(duration: 0.3), value: downloadManager.getDownload(by: app.currentUniqueId) != nil)
 	}
 
+	/// Ofuq: no connection (what was downloaded is kept, it continues by itself), or paused.
+	private var _symbol: String {
+		if downloadProgress >= 0.75 {
+			return "archivebox"
+		}
+		if isPaused {
+			return "play.fill"
+		}
+		if isWaiting {
+			return "wifi.slash"
+		}
+		return "square.fill"
+	}
+
 	private func setupObserver() {
 		cancellable?.cancel()
 		guard let download = downloadManager.getDownload(by: app.currentUniqueId) else {
 			downloadProgress = 0
+			isWaiting = false
+			isPaused = false
 			return
 		}
 		downloadProgress = download.overallProgress
+		isWaiting = download.isWaitingForNetwork
+		isPaused = download.isPaused
 
-		let publisher = Publishers.CombineLatest(
+		let publisher = Publishers.CombineLatest4(
 			download.$progress,
-			download.$unpackageProgress
+			download.$unpackageProgress,
+			download.$isWaitingForNetwork,
+			download.$isPaused
 		)
 
-		cancellable = publisher.sink { _, _ in
+		cancellable = publisher.sink { _, _, waiting, paused in
 			downloadProgress = download.overallProgress
+			isWaiting = waiting
+			isPaused = paused
 		}
 	}
 }

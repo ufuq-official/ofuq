@@ -23,6 +23,8 @@ struct InstallPreviewView: View {
     @AppStorage("Feather.installationMethod") private var _installationMethod: Int = 0
 	@State private var _isWebviewPresenting = false
     @State private var progressTask: Task<Void, Never>?
+    /// Ofuq: keeps Ofuq awake in the background while this install runs, without stopping a download's.
+    @State private var _keepAwakeReason = "install-\(UUID().uuidString)"
 	
 	var app: AppInfoPresentable
 	@StateObject var viewModel: InstallerStatusViewModel
@@ -82,19 +84,19 @@ struct InstallPreviewView: View {
             case .completed, .broken(_):
                 progressTask?.cancel()
                 progressTask = nil
-                BackgroundAudioManager.shared.stop()
+                BackgroundAudioManager.shared.release(_keepAwakeReason)
             default:
                 break
             }
 		}
 		.onAppear(perform: _install)
 		.onAppear {
-			BackgroundAudioManager.shared.start()
+			BackgroundAudioManager.shared.hold(_keepAwakeReason)
 		}
 		.onDisappear {
             progressTask?.cancel()
             progressTask = nil
-			BackgroundAudioManager.shared.stop()
+			BackgroundAudioManager.shared.release(_keepAwakeReason)
 		}
 	}
 	

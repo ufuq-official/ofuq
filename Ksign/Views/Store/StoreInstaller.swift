@@ -336,6 +336,21 @@ final class StoreInstaller: ObservableObject {
 		_pending[id] = Pending(bundleID: bundleID, certificateUUID: certificateUUID, started: Date())
 		phases[id] = .downloading
 		_ = DownloadManager.shared.startDownload(from: url, id: id)
+		// Ofuq: saved with the download, so that if Ofuq is closed before it finishes, the download continues
+		// at the next launch and the app is still signed and installed (see `restoreInstall`).
+		DownloadStore.setInstall(
+			DownloadStore.InstallContext(bundleID: bundleID, certificateUUID: certificateUUID),
+			for: id
+		)
+	}
+
+	/// Ofuq: an Install whose download was not finished when Ofuq was closed continues at launch (see
+	/// DownloadManager.restoreSavedDownloads): once downloaded, the app is signed with the certificate
+	/// confirmed at the time, and installed.
+	func restoreInstall(id: String, bundleID: String?, certificateUUID: String) {
+		guard _pending[id] == nil else { return }
+		_pending[id] = Pending(bundleID: bundleID, certificateUUID: certificateUUID, started: Date())
+		phases[id] = .downloading
 	}
 
 	private func _didImport(_ id: String, attempt: Int = 0) {

@@ -170,6 +170,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         // fallback just in case xd
         _downloadSSLCertificates()
 #endif
+        // Ofuq: downloads that were not finished when Ofuq was closed continue from where they stopped.
+        DownloadManager.shared.restoreSavedDownloads()
         return true
     }
     

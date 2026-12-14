@@ -45,6 +45,8 @@ struct DownloadItemView: View {
 	@State private var bytesDownloaded: Int64 = 0
 	@State private var totalBytes: Int64 = 0
 	@State private var unpackageProgress: Double = 0
+	@State private var isWaiting = false
+	@State private var isPaused = false
 	
 	var body: some View {
 		VStack(alignment: .leading, spacing: 4) {
@@ -58,6 +60,14 @@ struct DownloadItemView: View {
 			HStack {
 				Text(verbatim: "\(Int(overallProgress * 100))%")
 					.contentTransition(.numericText())
+				// Ofuq: what was downloaded is kept; it continues by itself.
+				if isWaiting {
+					Label(String.localized("Waiting for connection…"), systemImage: "wifi.slash")
+						.lineLimit(1)
+				} else if isPaused {
+					Label(String.localized("Paused"), systemImage: "pause.fill")
+						.lineLimit(1)
+				}
 				Spacer()
 				if totalBytes > 0 {
 					Text(verbatim: "\(formatByteCount(bytesDownloaded)) / \(formatByteCount(totalBytes))")
@@ -72,6 +82,8 @@ struct DownloadItemView: View {
 		.onReceive(download.$bytesDownloaded) { self.bytesDownloaded = $0 }
 		.onReceive(download.$totalBytes) { self.totalBytes = $0 }
 		.onReceive(download.$unpackageProgress) { self.unpackageProgress = $0 }
+		.onReceive(download.$isWaitingForNetwork) { self.isWaiting = $0 }
+		.onReceive(download.$isPaused) { self.isPaused = $0 }
 	}
 	
 	private var overallProgress: Double {
