@@ -140,6 +140,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
 #endif
         // Ofuq: downloads that were not finished when Ofuq was closed continue from where they stopped.
         DownloadManager.shared.restoreSavedDownloads()
+        // Ofuq: tells the user when a new version of Ofuq is out.
+        UpdateChecker.shared.start()
         return true
     }
     

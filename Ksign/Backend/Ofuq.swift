@@ -27,4 +27,6 @@ enum Ofuq {
 	static let bannersIndex = "https://raw.githubusercontent.com/ufuq-official/ofuq/main/banners/index.json"
 	/// The large pictures between the apps of the Today tab: the `cards/` folder (see cards/README.md).
 	static let cardsIndex = "https://raw.githubusercontent.com/ufuq-official/ofuq/main/cards/index.json"
+	/// The latest version of Ofuq, to tell users when a new one is out (see UpdateChecker, update/README.md).
+	static let updateInfo = "https://raw.githubusercontent.com/ufuq-official/ofuq/main/update/version.json"
 }

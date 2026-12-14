@@ -16108,6 +16108,380 @@
           }
         }
       }
+    },
+    "Pause" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إيقاف مؤقت"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause"
+          }
+        }
+      }
+    },
+    "Resume" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استكمال"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume"
+          }
+        }
+      }
+    },
+    "Cancel Download" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إلغاء التنزيل"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel Download"
+          }
+        }
+      }
+    },
+    "In queue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بانتظار دوره"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In queue"
+          }
+        }
+      }
+    },
+    "%@/s" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@/ث"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@/s"
+          }
+        }
+      }
+    },
+    "%@ left" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "باقي %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ left"
+          }
+        }
+      }
+    },
+    "Not enough space on this device: the download needs %@ and %@ is free. Free up some space and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد مساحة كافية على الجهاز: التنزيل يحتاج %@ والمتاح %@. فرّغ بعض المساحة ثم حاول مجدداً."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not enough space on this device: the download needs %@ and %@ is free. Free up some space and try again."
+          }
+        }
+      }
+    },
+    "Space may not be enough" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قد لا تكفي المساحة"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space may not be enough"
+          }
+        }
+      }
+    },
+    "This app is %@. Unpacking, signing and installing it can take about %@, and %@ is free." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حجم هذا التطبيق %@، وفك الضغط والتوقيع والتثبيت قد يحتاج نحو %@، والمتاح %@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app is %@. Unpacking, signing and installing it can take about %@, and %@ is free."
+          }
+        }
+      }
+    },
+    "This server does not allow pausing, so cancelling loses what was downloaded." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذا السيرفر لا يدعم الإيقاف المؤقت، فإلغاء التنزيل يحذف ما تم تنزيله."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server does not allow pausing, so cancelling loses what was downloaded."
+          }
+        }
+      }
+    },
+    "%@ is ready to install" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ جاهز للتثبيت"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is ready to install"
+          }
+        }
+      }
+    },
+    "Tap to open Ofuq and install it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط لفتح أفق وتثبيته."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap to open Ofuq and install it."
+          }
+        }
+      }
+    },
+    "The app" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التطبيق"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app"
+          }
+        }
+      }
+    },
+    "Ofuq %@ is available" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أفق %@ متوفر الآن"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ofuq %@ is available"
+          }
+        }
+      }
+    },
+    "A new version of Ofuq is out, with the latest fixes and additions." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نزلت نسخة جديدة من أفق فيها آخر الإصلاحات والإضافات."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A new version of Ofuq is out, with the latest fixes and additions."
+          }
+        }
+      }
+    },
+    "Update" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحديث"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update"
+          }
+        }
+      }
+    },
+    "Later" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لاحقاً"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Later"
+          }
+        }
+      }
+    },
+    "Check for Updates" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التحقق من التحديثات"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for Updates"
+          }
+        }
+      }
+    },
+    "You have the latest version of Ofuq." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عندك آخر نسخة من أفق."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You have the latest version of Ofuq."
+          }
+        }
+      }
+    },
+    "Could not check for updates. Check your connection and try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر التحقق من التحديثات. تأكد من الاتصال وحاول مجدداً."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not check for updates. Check your connection and try again."
+          }
+        }
+      }
+    },
+    "Notifies you when a download is completed, and when an app from the store is signed and ready to install." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يرسل لك إشعاراً عند اكتمال التنزيل، وعندما يصبح تطبيق من المتجر موقّعاً وجاهزاً للتثبيت."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifies you when a download is completed, and when an app from the store is signed and ready to install."
+          }
+        }
+      }
+    },
+    "This version introduces:\n\n- Downloads keep going in the background, and continue from where they stopped after a lost connection or when Ofuq is opened again\n- Tap the circle of a download to pause or resume it; Cancel is in its menu (long press)\n- Download speed and time left\n- Free space is checked before downloading\n- Two downloads at a time, the next ones wait in a queue\n- A notification when an app is signed and ready to install\n- An alert when a new version of Ofuq is out" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتضمن هذا الإصدار:\n\n- التنزيل يستمر بالخلفية، ويكمل من نفس النقطة إذا انقطع الإنترنت أو انفتح أفق من جديد\n- اضغط على دائرة التنزيل للإيقاف المؤقت أو الاستكمال، والإلغاء من قائمتها (ضغطة مطوّلة)\n- سرعة التنزيل والوقت المتبقي\n- فحص المساحة قبل التنزيل\n- تنزيلين بنفس الوقت، والباقي ينتظر دوره\n- إشعار لما يصير التطبيق موقّعاً وجاهزاً للتثبيت\n- تنبيه لما تنزل نسخة جديدة من أفق"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This version introduces:\n\n- Downloads keep going in the background, and continue from where they stopped after a lost connection or when Ofuq is opened again\n- Tap the circle of a download to pause or resume it; Cancel is in its menu (long press)\n- Download speed and time left\n- Free space is checked before downloading\n- Two downloads at a time, the next ones wait in a queue\n- A notification when an app is signed and ready to install\n- An alert when a new version of Ofuq is out"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

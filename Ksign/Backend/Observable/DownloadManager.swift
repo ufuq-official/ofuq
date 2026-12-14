@@ -17,6 +17,9 @@
 //  - In the background Ofuq stays awake while something downloads: silent audio (Settings > App Features >
 //    Keep app running in background) on every iOS version, and the system's progress task on iOS 26. If iOS
 //    ends the background time anyway, the download is paused (nothing is lost) and continues when Ofuq opens.
+//  - A tap on the circle of a download pauses it or continues it (DownloadControls); Cancel Download is in its
+//    menu. At most two downloads run at the same time, the next ones wait for their turn ("In queue"). The
+//    speed and the time left are shown, and the free space is compared with the size of the file first.
 //
 
 import Foundation
@@ -36,8 +39,13 @@ class Download: Identifiable, @unchecked Sendable, ObservableObject {
 	/// Ofuq: no connection (or the server does not answer for now). What was received is kept, and the
 	/// download continues by itself when the connection is back.
 	@Published var isWaitingForNetwork = false
-	/// Ofuq: stopped until Ofuq is opened again (iOS ended its time in the background). Nothing is lost.
+	/// Ofuq: paused by the user (tap on its circle), or by iOS when it ended Ofuq's time in the background
+	/// (`pausedBySystem`: it continues by itself when Ofuq is opened again). Nothing received is lost.
 	@Published var isPaused = false
+	/// Ofuq: waiting for its turn: at most `DownloadManager.maxActiveDownloads` downloads at the same time.
+	@Published var isQueued = false
+	/// Ofuq: bytes per second, averaged over the last seconds (0 while it waits, or before it is known).
+	@Published var speed: Double = 0
 
 	var overallProgress: Double {
 		onlyArchiving
@@ -83,6 +91,104 @@ class Download: Identifiable, @unchecked Sendable, ObservableObject {
 	var retryAction: (() -> Void)?
 	/// Counts the waits: a wait that was overtaken (the network came back first) does nothing.
 	var retryGeneration = 0
+	/// Ofuq: the whole file is here; it is being imported (it no longer counts as a running download).
+	var isDownloaded = false
+	/// Ofuq: the free space was compared with the size of the file.
+	var spaceChecked = false
+	/// Ofuq: bytes received and when, for `speed`.
+	private var _speedSample: (bytes: Int64, time: Date)?
+
+	/// Ofuq: whether a tap on its circle can pause it without losing anything: a download in parts keeps what
+	/// it received, and one that has not started receiving (waiting for its turn, asking the server) has
+	/// nothing to lose. One over a single connection (`task`: a server that does not send parts) could start
+	/// again from zero, so it is only cancelled, after a question.
+	var canPause: Bool {
+		!onlyArchiving && !isPaused && !isDownloaded && unpackageProgress == 0 && task == nil
+	}
+
+	/// Ofuq: no connection right now (or back). Main queue.
+	func setWaiting(_ waiting: Bool) {
+		if isWaitingForNetwork != waiting {
+			isWaitingForNetwork = waiting
+		}
+		if waiting {
+			resetSpeed()
+		}
+	}
+
+	/// Ofuq: updates `speed` with the bytes received so far. Main queue.
+	func noteProgress(_ bytes: Int64) {
+		let now = Date()
+		guard let sample = _speedSample, bytes >= sample.bytes else {
+			_speedSample = (bytes, now)
+			return
+		}
+		let elapsed = now.timeIntervalSince(sample.time)
+		guard elapsed >= 1 else { return }
+		let current = Double(bytes - sample.bytes) / elapsed
+		speed = speed == 0 ? current : speed * 0.6 + current * 0.4
+		_speedSample = (bytes, now)
+	}
+
+	/// Ofuq: the speed is measured again from the next bytes (after a pause, a wait, a new connection).
+	func resetSpeed() {
+		_speedSample = nil
+		if speed != 0 {
+			speed = 0
+		}
+	}
+
+	/// Ofuq: seconds left at the current speed, when known.
+	var timeRemaining: TimeInterval? {
+		guard speed >= 1024, totalBytes > 0, bytesDownloaded < totalBytes else { return nil }
+		return Double(totalBytes - bytesDownloaded) / speed
+	}
+
+	/// Ofuq: "2.4 MB/s • 3 min left", or nil before the speed is known.
+	var speedText: String? {
+		guard speed >= 1024 else { return nil }
+		let rate = String.localized("%@/s", arguments: Int64(speed).formattedByteCount)
+		guard let remaining = timeRemaining else { return rate }
+		let formatter = remaining >= 60 ? Self._minutesFormatter : Self._secondsFormatter
+		guard let left = formatter.string(from: max(remaining, 1)) else { return rate }
+		return rate + " • " + String.localized("%@ left", arguments: left)
+	}
+
+	/// Ofuq: one line on what the download is doing, for the store lists.
+	var statusText: String {
+		if unpackageProgress > 0 {
+			return String.localized("Importing %lld%%", arguments: Int(unpackageProgress * 100))
+		}
+		let percent = "\(Int(progress * 100))%"
+		if isQueued {
+			return String.localized("In queue")
+		}
+		if isPaused {
+			return String.localized("Paused") + " • " + percent
+		}
+		if isWaitingForNetwork {
+			return String.localized("Waiting for connection…") + " • " + percent
+		}
+		if let speedText {
+			return percent + " • " + speedText
+		}
+		return percent
+	}
+
+	private static let _minutesFormatter: DateComponentsFormatter = {
+		let formatter = DateComponentsFormatter()
+		formatter.unitsStyle = .short
+		formatter.allowedUnits = [.hour, .minute]
+		formatter.maximumUnitCount = 2
+		return formatter
+	}()
+
+	private static let _secondsFormatter: DateComponentsFormatter = {
+		let formatter = DateComponentsFormatter()
+		formatter.unitsStyle = .short
+		formatter.allowedUnits = [.second]
+		return formatter
+	}()
 
 	let id: String
 	let url: URL
@@ -104,6 +210,8 @@ class Download: Identifiable, @unchecked Sendable, ObservableObject {
 /// Errors the download itself reports (network errors keep their own `URLError` description).
 enum DownloadError: LocalizedError {
 	case httpStatus(Int)
+	/// Ofuq: the file can't fit on the iPhone (`needed`: the file, `available`: the free space).
+	case notEnoughSpace(needed: Int64, available: Int64)
 
 	var errorDescription: String? {
 		switch self {
@@ -111,6 +219,11 @@ enum DownloadError: LocalizedError {
 			return .localized(
 				"The server answered with error %@. The download link may be broken or temporarily unavailable.",
 				arguments: String(code)
+			)
+		case .notEnoughSpace(let needed, let available):
+			return .localized(
+				"Not enough space on this device: the download needs %@ and %@ is free. Free up some space and try again.",
+				arguments: needed.formattedByteCount, available.formattedByteCount
 			)
 		}
 	}
@@ -127,6 +240,9 @@ class DownloadManager: NSObject, ObservableObject {
 	/// Ofuq: tries to ask a server whether it sends parts, while iOS says there is a network, before the
 	/// download goes over one connection instead (a server too slow to answer the question).
 	static let maxOnlineProbeRetries = 3
+	/// Ofuq: downloads receiving data at the same time; the next ones wait for their turn ("In queue"), so
+	/// the connection is not shared between ten downloads.
+	static let maxActiveDownloads = 2
 
     @Published var downloads: [Download] = []
 
@@ -224,10 +340,15 @@ class DownloadManager: NSObject, ObservableObject {
 		// An earlier download of the same app that was cancelled may have left something: start clean.
 		DownloadStore.remove(id)
 
+		let mustWait = _activeCount >= Self.maxActiveDownloads
         downloads.append(download)
-		_begin(download)
-		if #available(iOS 26.0, *) {
-			BackgroundTaskManager.shared.startTask(for: id, filename: url.lastPathComponent)
+		if mustWait {
+			download.isQueued = true
+		} else {
+			_begin(download)
+			if #available(iOS 26.0, *) {
+				BackgroundTaskManager.shared.startTask(for: id, filename: url.lastPathComponent)
+			}
 		}
         return download
     }
@@ -246,11 +367,20 @@ class DownloadManager: NSObject, ObservableObject {
 		if download.isPaused {
 			download.isPaused = false
 			download.pausedBySystem = false
-			_continue(download)
-			_updateKeepAwake(downloads)
-			if #available(iOS 26.0, *), UIApplication.shared.applicationState == .active {
-				BackgroundTaskManager.shared.startTask(for: download.id, filename: download.fileName)
+			DownloadStore.setPaused(false, for: download.id)
+			if _activeCount >= Self.maxActiveDownloads {
+				download.isQueued = true
+			} else {
+				_continue(download)
+				if #available(iOS 26.0, *), UIApplication.shared.applicationState == .active {
+					BackgroundTaskManager.shared.startTask(for: download.id, filename: download.fileName)
+				}
 			}
+			_updateKeepAwake(downloads)
+			return
+		}
+		// Waits for its turn.
+		if download.isQueued {
 			return
 		}
 
@@ -267,6 +397,7 @@ class DownloadManager: NSObject, ObservableObject {
 		guard
 			!download.isPaused,
 			!download.onlyArchiving,
+			!download.isDownloaded,
 			download.unpackageProgress == 0,
 			getDownload(by: download.id) === download
 		else {
@@ -275,9 +406,15 @@ class DownloadManager: NSObject, ObservableObject {
 
 		download.isPaused = true
 		download.pausedBySystem = bySystem
-		download.isWaitingForNetwork = false
+		download.isQueued = false
+		download.setWaiting(false)
+		download.resetSpeed()
 		download.retryAction = nil
 		download.retryGeneration += 1
+		// Paused by the user: still paused after Ofuq is closed and opened again.
+		if !bySystem {
+			DownloadStore.setPaused(true, for: download.id)
+		}
 
 		if let transfer = download.transfer {
 			download.transfer = nil
@@ -298,6 +435,38 @@ class DownloadManager: NSObject, ObservableObject {
 		if #available(iOS 26.0, *) {
 			BackgroundTaskManager.shared.stopTask(for: download.id, success: false)
 		}
+		// Paused by iOS: Ofuq is about to sleep, the next ones wait until it is opened again.
+		if !bySystem {
+			_startQueued()
+		}
+	}
+
+	/// Ofuq: a tap on the circle of a download: pauses it, or continues it when paused.
+	func togglePause(_ download: Download) {
+		if download.isPaused {
+			resumeDownload(download)
+		} else if download.canPause {
+			pauseDownload(download)
+		}
+	}
+
+	/// Downloads receiving data now (not paused, not waiting for their turn, not finished downloading).
+	private var _activeCount: Int {
+		downloads.filter { !$0.onlyArchiving && !$0.isPaused && !$0.isQueued && !$0.isDownloaded }.count
+	}
+
+	/// Starts the downloads waiting for their turn, oldest first, while there is room. Main queue.
+	private func _startQueued() {
+		var room = Self.maxActiveDownloads - _activeCount
+		for download in downloads where download.isQueued && room > 0 {
+			download.isQueued = false
+			room -= 1
+			_continue(download)
+			if #available(iOS 26.0, *) {
+				BackgroundTaskManager.shared.startTask(for: download.id, filename: download.fileName)
+			}
+		}
+		_updateKeepAwake(downloads)
 	}
 
 	/// Continues `download` the way it was going: in parts from what was received, or over one connection.
@@ -330,6 +499,7 @@ class DownloadManager: NSObject, ObservableObject {
 		}
 		download.resumeData = nil
 		download.task = task
+		download.resetSpeed()
 		task.resume()
 	}
 
@@ -370,6 +540,8 @@ class DownloadManager: NSObject, ObservableObject {
 					download.usesBrowserUserAgent = usesBrowser
 					download.networkRetries = 0
 					download.onlineProbeFailures = 0
+					download.totalBytes = plan.total
+					guard self._checkSpace(download, total: plan.total) else { return }
 					download.plan = plan
 					self._startParts(download, plan: plan, parts: nil)
 				case .noParts:
@@ -404,6 +576,7 @@ class DownloadManager: NSObject, ObservableObject {
 		download.transfer = transfer
 		download.plan = plan
 		download.totalBytes = plan.total
+		download.resetSpeed()
 		if let parts {
 			// Shows what was kept straight away, before the first new byte.
 			let received = parts.reduce(0) { $0 + $1.received }
@@ -436,7 +609,7 @@ class DownloadManager: NSObject, ObservableObject {
 		transfer.onWaitingChange = { [weak download] waiting in
 			DispatchQueue.main.async {
 				guard let download, download.transfer === transfer else { return }
-				download.isWaitingForNetwork = waiting
+				download.setWaiting(waiting)
 			}
 		}
 
@@ -445,11 +618,12 @@ class DownloadManager: NSObject, ObservableObject {
 				guard let download else { return }
 				// New data: the connection is back (also when the wait was only seen by NetworkMonitor).
 				if received > download.bytesDownloaded, download.isWaitingForNetwork {
-					download.isWaitingForNetwork = false
+					download.setWaiting(false)
 				}
 				download.progress = Double(received) / Double(max(total, 1))
 				download.bytesDownloaded = received
 				download.totalBytes = total
+				download.noteProgress(received)
 				if #available(iOS 26.0, *) {
 					BackgroundTaskManager.shared.updateProgress(for: download.id, progress: download.overallProgress)
 				}
@@ -464,11 +638,15 @@ class DownloadManager: NSObject, ObservableObject {
 					return
 				}
 				download.transfer = nil
-				download.isWaitingForNetwork = false
+				download.setWaiting(false)
 
 				switch result {
 				case .success(let file):
 					let fileName = plan.suggestedFileName ?? download.fileName
+					// Downloaded: the next download in the queue can start while this one is imported.
+					download.isDownloaded = true
+					download.resetSpeed()
+					self._startQueued()
 					DispatchQueue.global(qos: .userInitiated).async {
 						self._open(download, downloadedFile: file, fileName: fileName)
 					}
@@ -516,6 +694,7 @@ class DownloadManager: NSObject, ObservableObject {
 		download.transfer?.cancel()
 		download.transfer = nil
 		DownloadStore.remove(download.id)
+		_startQueued()
     }
 
 	/// Downloads and imports the user started (Import from Files / URL, an .ipa shared to Ofuq), shown at the top.
@@ -562,12 +741,28 @@ class DownloadManager: NSObject, ObservableObject {
 					certificateUUID: install.certificateUUID
 				)
 			}
-			print("Download \(record.id) continues from what was saved")
-			_startParts(download, plan: record.plan, parts: record.parts)
-			if #available(iOS 26.0, *) {
-				BackgroundTaskManager.shared.startTask(for: record.id, filename: download.fileName)
+			// Shows what was kept straight away.
+			let received = record.parts.reduce(0) { $0 + $1.received }
+			download.plan = record.plan
+			download.totalBytes = record.plan.total
+			download.bytesDownloaded = received
+			download.progress = Double(received) / Double(max(record.plan.total, 1))
+
+			if record.isPaused == true {
+				// Paused by the user: stays paused until a tap on its circle.
+				download.isPaused = true
+				DownloadStore.setPaused(true, for: record.id)
+			} else if _activeCount > Self.maxActiveDownloads {
+				download.isQueued = true
+			} else {
+				print("Download \(record.id) continues from what was saved")
+				_startParts(download, plan: record.plan, parts: record.parts)
+				if #available(iOS 26.0, *) {
+					BackgroundTaskManager.shared.startTask(for: record.id, filename: download.fileName)
+				}
 			}
 		}
+		_updateKeepAwake(downloads)
 	}
 
 	/// Saves what every download received (Ofuq goes to the background, or is closed).
@@ -590,7 +785,7 @@ class DownloadManager: NSObject, ObservableObject {
 			return
 		}
 
-		download.isWaitingForNetwork = true
+		download.setWaiting(true)
 		download.retryAction = action
 		download.retryGeneration += 1
 		let generation = download.retryGeneration
@@ -630,8 +825,8 @@ class DownloadManager: NSObject, ObservableObject {
 			_retryWaitingNow()
 			return
 		}
-		for download in downloads where !download.isPaused && !download.onlyArchiving && download.progress < 1 {
-			download.isWaitingForNetwork = true
+		for download in downloads where !download.isPaused && !download.isQueued && !download.onlyArchiving && !download.isDownloaded {
+			download.setWaiting(true)
 		}
 	}
 
@@ -647,7 +842,7 @@ class DownloadManager: NSObject, ObservableObject {
 	/// its banner). When silent audio keeps Ofuq awake, or Ofuq is on screen, the download goes on. Otherwise
 	/// it is paused now, with what it received saved, and continues when Ofuq is opened again.
 	func backgroundTimeEnded(for id: String) {
-		guard let download = getDownload(by: id) else { return }
+		guard let download = getDownload(by: id), !download.isQueued, !download.isDownloaded else { return }
 		if BackgroundAudioManager.shared.isKeepingAwake || UIApplication.shared.applicationState == .active {
 			download.transfer?.checkpointNow()
 			return
@@ -657,11 +852,60 @@ class DownloadManager: NSObject, ObservableObject {
 
 	/// Keeps Ofuq awake in the background while something downloads or imports.
 	private func _updateKeepAwake(_ downloads: [Download]) {
-		if downloads.contains(where: { !$0.isPaused }) {
+		if downloads.contains(where: { !$0.isPaused && !$0.isQueued }) {
 			BackgroundAudioManager.shared.hold(Self._keepAwakeReason)
 		} else {
 			BackgroundAudioManager.shared.release(Self._keepAwakeReason)
 		}
+	}
+
+	// MARK: Space
+
+	/// Ofuq: compares the free space with the size of the file once it is known. A file that can't fit is
+	/// stopped straight away, instead of failing at the end; when the app may not fit once unpacked, signed
+	/// and installed (about 2.5 times the file), the user is told and can cancel. False when stopped.
+	/// Main queue.
+	private func _checkSpace(_ download: Download, total: Int64) -> Bool {
+		guard !download.spaceChecked, total > 0 else { return true }
+		download.spaceChecked = true
+		guard let available = Self._availableSpace() else { return true }
+
+		let left = max(total - download.bytesDownloaded, 0)
+		if available < left + Self._spaceMargin {
+			download.task?.cancel()
+			download.task = nil
+			download.transfer?.cancel()
+			download.transfer = nil
+			_fail(download, error: DownloadError.notEnoughSpace(needed: total, available: available))
+			return false
+		}
+
+		let comfortable = Int64(Double(total) * 2.5)
+		if available < comfortable, UIApplication.topViewController() != nil {
+			UIAlertController.showAlert(
+				title: .localized("Space may not be enough"),
+				message: .localized(
+					"This app is %@. Unpacking, signing and installing it can take about %@, and %@ is free.",
+					arguments: total.formattedByteCount, comfortable.formattedByteCount, available.formattedByteCount
+				),
+				actions: [
+					UIAlertAction(title: .localized("Cancel Download"), style: .destructive) { [weak self] _ in
+						self?.cancelDownload(download)
+					},
+					UIAlertAction(title: .localized("Continue"), style: .cancel)
+				]
+			)
+		}
+		return true
+	}
+
+	/// Kept free after a download, for iOS.
+	private static let _spaceMargin: Int64 = 200 * 1024 * 1024
+
+	/// Free space for something the user asked for (iOS may also clear caches for it).
+	private static func _availableSpace() -> Int64? {
+		let values = try? URL.documentsDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+		return values?.volumeAvailableCapacityForImportantUsage
 	}
 
 	// MARK: Retry / failure
@@ -734,6 +978,7 @@ class DownloadManager: NSObject, ObservableObject {
 		if #available(iOS 26.0, *) {
 			BackgroundTaskManager.shared.stopTask(for: download.id, success: false)
 		}
+		_startQueued()
 
 		UINotificationFeedbackGenerator().notificationOccurred(.error)
 		if !handledByStore {
@@ -791,7 +1036,8 @@ extension DownloadManager: URLSessionDownloadDelegate {
 						BackgroundTaskManager.shared.stopTask(for: dl.id, success: err == nil)
 					}
 				}
-				if err == nil {
+				// Ofuq: an app the store installs gets "ready to install" once signed instead (see StoreInstaller).
+				if err == nil, !(dl.map { StoreInstaller.shared.handles($0.id) } ?? false) {
 					self._notifyDownloadCompleted(fileName: url.lastPathComponent)
 				}
 				completion(err)
@@ -839,6 +1085,12 @@ extension DownloadManager: URLSessionDownloadDelegate {
 			return
 		}
 
+		DispatchQueue.main.async {
+			// Downloaded: the next download in the queue can start while this one is imported.
+			download.isDownloaded = true
+			download.resetSpeed()
+			self._startQueued()
+		}
 		_open(
 			download,
 			downloadedFile: location,
@@ -888,8 +1140,10 @@ extension DownloadManager: URLSessionDownloadDelegate {
             download.bytesDownloaded = totalBytesWritten
             download.totalBytes = totalBytesExpectedToWrite
 			download.networkRetries = 0
-			if download.isWaitingForNetwork {
-				download.isWaitingForNetwork = false
+			download.setWaiting(false)
+			download.noteProgress(totalBytesWritten)
+			if !download.spaceChecked, totalBytesExpectedToWrite > 0, self.getDownload(by: download.id) === download {
+				guard self._checkSpace(download, total: totalBytesExpectedToWrite) else { return }
 			}
             if #available(iOS 26.0, *) {
                 BackgroundTaskManager.shared.updateProgress(for: download.id, progress: download.overallProgress)
@@ -900,7 +1154,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
 	func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
 		guard let downloadTask = task as? URLSessionDownloadTask else { return }
 		DispatchQueue.main.async {
-			self.getDownloadTask(by: downloadTask)?.isWaitingForNetwork = true
+			self.getDownloadTask(by: downloadTask)?.setWaiting(true)
 		}
 	}
 

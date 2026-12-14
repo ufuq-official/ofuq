@@ -11,6 +11,8 @@ on:
       - "sources/**"
       - ".github/workflows/sources-index.yml"
       - ".github/scripts/**"
+      # The "new version of Ofuq" file (see update/README.md).
+      - "update/**"
 
 concurrency:
   group: build-ipa-${{ github.ref }}

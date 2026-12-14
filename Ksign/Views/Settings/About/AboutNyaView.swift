@@ -48,6 +48,15 @@ struct AboutNyaView: View {
                     .font(.footnote)
                     .padding(.top, 4)
                     .tint(.accent)
+
+                    // Ofuq: asks right away whether a new version of Ofuq is out.
+                    Button {
+                        UpdateChecker.shared.check(userInitiated: true)
+                    } label: {
+                        Text(.localized("Check for Updates")).bg()
+                    }
+                    .font(.footnote)
+                    .tint(.accent)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -109,7 +118,7 @@ struct AboutNyaView: View {
 	private func _showPatchNotes() {
 		UIAlertController.showAlertWithOk(
 			title: String.localized("What's new in Ofuq %@", arguments: Bundle.main.version),
-			message: .localized("This version introduces:\n\n- The new Ofuq identity: icon, brown colors and launch screen\n- Installing through the local server works again, and falls back to Semi Local automatically when it cannot be used\n- Semi Local opens the iOS install prompt directly, without going through Safari\n- Clear error messages instead of an install that never responds\n- Updated built-in app sources"),
+			message: .localized("This version introduces:\n\n- Downloads keep going in the background, and continue from where they stopped after a lost connection or when Ofuq is opened again\n- Tap the circle of a download to pause or resume it; Cancel is in its menu (long press)\n- Download speed and time left\n- Free space is checked before downloading\n- Two downloads at a time, the next ones wait in a queue\n- A notification when an app is signed and ready to install\n- An alert when a new version of Ofuq is out"),
 			isCancel: true,
 			thankYou: true
 		)

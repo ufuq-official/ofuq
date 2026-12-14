@@ -40,62 +40,74 @@ struct DownloadHeaderView: View {
 }
 
 struct DownloadItemView: View {
-	let download: Download
-	@State private var progress: Double = 0
-	@State private var bytesDownloaded: Int64 = 0
-	@State private var totalBytes: Int64 = 0
-	@State private var unpackageProgress: Double = 0
-	@State private var isWaiting = false
-	@State private var isPaused = false
-	
+	@ObservedObject var download: Download
+
 	var body: some View {
-		VStack(alignment: .leading, spacing: 4) {
-			Text(download.fileName)
-				.font(.subheadline)
-				.lineLimit(1)
-			
-			ProgressView(value: overallProgress)
-				.progressViewStyle(.linear)
-			
-			HStack {
-				Text(verbatim: "\(Int(overallProgress * 100))%")
-					.contentTransition(.numericText())
-				// Ofuq: what was downloaded is kept; it continues by itself.
-				if isWaiting {
-					Label(String.localized("Waiting for connection…"), systemImage: "wifi.slash")
-						.lineLimit(1)
-				} else if isPaused {
-					Label(String.localized("Paused"), systemImage: "pause.fill")
-						.lineLimit(1)
-				}
-				Spacer()
-				if totalBytes > 0 {
-					Text(verbatim: "\(formatByteCount(bytesDownloaded)) / \(formatByteCount(totalBytes))")
+		HStack(spacing: 12) {
+			VStack(alignment: .leading, spacing: 4) {
+				Text(download.fileName)
+					.font(.subheadline)
+					.lineLimit(1)
+
+				ProgressView(value: min(max(download.overallProgress, 0), 1))
+					.progressViewStyle(.linear)
+
+				HStack {
+					Text(verbatim: "\(Int(download.overallProgress * 100))%")
 						.contentTransition(.numericText())
+					// Ofuq: what was downloaded is kept; it continues by itself, or with a tap when paused.
+					if download.isQueued {
+						Label(String.localized("In queue"), systemImage: "clock")
+							.lineLimit(1)
+					} else if download.isPaused {
+						Label(String.localized("Paused"), systemImage: "pause.fill")
+							.lineLimit(1)
+					} else if download.isWaitingForNetwork {
+						Label(String.localized("Waiting for connection…"), systemImage: "wifi.slash")
+							.lineLimit(1)
+					}
+					Spacer()
+					if download.totalBytes > 0 {
+						Text(verbatim: "\(download.bytesDownloaded.formattedByteCount) / \(download.totalBytes.formattedByteCount)")
+							.contentTransition(.numericText())
+					}
+				}
+				.font(.caption)
+				.foregroundColor(.secondary)
+
+				// Ofuq: how fast, and how long is left.
+				if
+					!download.isPaused,
+					!download.isQueued,
+					!download.isWaitingForNetwork,
+					download.unpackageProgress == 0,
+					let speed = download.speedText
+				{
+					Text(verbatim: speed)
+						.font(.caption)
+						.foregroundColor(.secondary)
+						.monospacedDigit()
+						.lineLimit(1)
 				}
 			}
-			.font(.caption)
-			.foregroundColor(.secondary)
+
+			// Ofuq: pause (what was received is kept) or continue.
+			if download.isPaused || download.canPause {
+				Button {
+					DownloadControls.tap(download)
+				} label: {
+					Image(systemName: download.isPaused ? "play.circle.fill" : "pause.circle.fill")
+						.font(.title2)
+						.foregroundStyle(.tint)
+				}
+				.buttonStyle(.borderless)
+				.accessibilityLabel(DownloadControls.accessibilityLabel(for: download))
+			}
 		}
 		.padding(.vertical, 4)
-		.onReceive(download.$progress) { self.progress = $0 }
-		.onReceive(download.$bytesDownloaded) { self.bytesDownloaded = $0 }
-		.onReceive(download.$totalBytes) { self.totalBytes = $0 }
-		.onReceive(download.$unpackageProgress) { self.unpackageProgress = $0 }
-		.onReceive(download.$isWaitingForNetwork) { self.isWaiting = $0 }
-		.onReceive(download.$isPaused) { self.isPaused = $0 }
-	}
-	
-	private var overallProgress: Double {
-		download.onlyArchiving
-		? unpackageProgress
-		: (0.3 * unpackageProgress) + (0.7 * progress)
-	}
-	
-	private func formatByteCount(_ bytes: Int64) -> String {
-		let formatter = ByteCountFormatter()
-		formatter.allowedUnits = [.useAll]
-		formatter.countStyle = .file
-		return formatter.string(fromByteCount: bytes)
+		.contentShape(Rectangle())
+		.contextMenu {
+			DownloadMenuItems(download: download)
+		}
 	}
 }
