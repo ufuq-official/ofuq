@@ -27,6 +27,8 @@ enum DownloadStore {
 		let plan: SegmentedTransfer.Plan
 		var parts: [SegmentedTransfer.PartState]
 		var install: InstallContext?
+		/// Paused by the user: stays paused when Ofuq is opened again (nil for older records).
+		var isPaused: Bool? = nil
 		var saved: Date
 	}
 
@@ -35,6 +37,7 @@ enum DownloadStore {
 	/// older download of the same app) is ignored, so it never comes back at the next launch.
 	private static var _owners: [String: UUID] = [:]
 	private static var _installs: [String: InstallContext] = [:]
+	private static var _paused = Set<String>()
 
 	static let directory: URL = {
 		var url = URL.applicationSupportDirectory.appendingPathComponent("OfuqDownloads", isDirectory: true)
@@ -74,6 +77,21 @@ enum DownloadStore {
 		}
 	}
 
+	/// Whether the user paused download `id`; saved with it.
+	static func setPaused(_ paused: Bool, for id: String) {
+		_lock.lock()
+		defer { _lock.unlock() }
+		if paused {
+			_paused.insert(id)
+		} else {
+			_paused.remove(id)
+		}
+		if var record = _read(_recordFile(for: id)), record.id == id {
+			record.isPaused = paused ? true : nil
+			_write(record)
+		}
+	}
+
 	/// Saves what download `record.id` received, unless another download owns this id now.
 	static func save(_ record: Record, owner: UUID) {
 		_lock.lock()
@@ -81,6 +99,7 @@ enum DownloadStore {
 		guard _owners[record.id] == owner else { return }
 		var record = record
 		record.install = _installs[record.id] ?? record.install
+		record.isPaused = _paused.contains(record.id) ? true : nil
 		_write(record)
 	}
 
@@ -126,6 +145,7 @@ enum DownloadStore {
 		defer { _lock.unlock() }
 		_owners[id] = nil
 		_installs[id] = nil
+		_paused.remove(id)
 		try? FileManager.default.removeItem(at: _recordFile(for: id))
 		try? FileManager.default.removeItem(at: partFile(for: id))
 	}

@@ -58,15 +58,8 @@ struct StoreInstallButton: View {
 
 		Group {
 			if let download {
+				// Ofuq: a tap pauses or continues the download; Cancel Download is in its menu.
 				StoreDownloadRing(download: download, style: style)
-					.onTapGesture {
-						// Ofuq: a paused download continues from where it stopped.
-						if download.isPaused {
-							_downloads.resumeDownload(download)
-						} else {
-							_downloads.cancelDownload(download)
-						}
-					}
 			} else if phase == .signing {
 				Group {
 					if style == .glass {
@@ -162,20 +155,41 @@ struct StoreDownloadRing: View {
 		.frame(width: 30, height: 30)
 		.contentShape(Circle())
 		.animation(.linear(duration: 0.2), value: progress)
+		// Ofuq: a tap pauses the download (what was received is kept) or continues it; a long press shows
+		// Pause/Resume and Cancel Download.
+		.onTapGesture {
+			DownloadControls.tap(download)
+		}
+		.contextMenu {
+			DownloadMenuItems(download: download)
+		}
+		.accessibilityElement(children: .ignore)
+		.accessibilityLabel(DownloadControls.accessibilityLabel(for: download))
+		.accessibilityValue(download.statusText)
+		.accessibilityAddTraits(.isButton)
 	}
 
-	/// Ofuq: no connection (what was downloaded is kept, it continues by itself), or paused.
+	/// Ofuq: pause (or stop when the server can't pause), continue, waiting for its turn or for the network.
 	private var _symbol: String {
-		if download.unpackageProgress > 0 {
-			return "archivebox.fill"
+		DownloadControls.symbol(for: download)
+	}
+}
+
+// MARK: - Subtitle
+/// Ofuq: the line under an app's name: what it is ("version • category"), or while it downloads, how far it
+/// is and how fast ("45% • 2.4 MB/s • 3 min left"). Shows nothing when `detail` is empty and nothing downloads.
+struct StoreRowSubtitle: View {
+	let app: ASRepository.App
+	var detail: String = ""
+
+	@ObservedObject private var _downloads = DownloadManager.shared
+
+	var body: some View {
+		if let download = _downloads.getDownload(by: app.currentUniqueId) {
+			DownloadStatusText(download: download)
+		} else if !detail.isEmpty {
+			Text(detail)
 		}
-		if download.isPaused {
-			return "play.fill"
-		}
-		if download.isWaitingForNetwork {
-			return "wifi.slash"
-		}
-		return "stop.fill"
 	}
 }
 
@@ -193,7 +207,7 @@ struct StoreAppRow: View {
 					.font(.body.weight(.semibold))
 					.foregroundStyle(.primary)
 					.lineLimit(1)
-				Text(item.detailLine)
+				StoreRowSubtitle(app: item.app, detail: item.detailLine)
 					.font(.subheadline)
 					.foregroundStyle(.secondary)
 					.lineLimit(1)
@@ -306,7 +320,7 @@ struct StoreFeatureCard: View {
 						.font(.subheadline.weight(.semibold))
 						.foregroundStyle(.white)
 						.lineLimit(1)
-					Text(item.detailLine)
+					StoreRowSubtitle(app: item.app, detail: item.detailLine)
 						.font(.caption)
 						.foregroundStyle(.white.opacity(0.7))
 						.lineLimit(1)

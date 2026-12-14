@@ -112,8 +112,8 @@ struct AboutNyaView: View {
 		UIAlertController.showAlertWithOk(
 			title: String.localized("What's new in Ofuq %@", arguments: Bundle.main.version),
 			message: Bundle.main.preferredLocalizations.first?.hasPrefix("ar") == true
-				? "شاهد عدد التطبيقات والألعاب على جهازك، واسترجع صور التطبيقات المفقودة، وتلقّ تنبيهاً عندما يلزم تحديث أُفق."
-				: "See your app and game counts, recover missing icons and get notified when Ofuq needs an update.",
+				? "تستمر التنزيلات في الخلفية وتُستكمل من حيث توقفت عند انقطاع الإنترنت. اضغط على دائرة التنزيل لإيقافه مؤقتاً أو استكماله، واضغط عليها مطوّلاً لإلغائه. يعرض أُفق سرعة التنزيل والوقت المتبقي، ويتحقق من المساحة الفارغة قبل البدء، وينزّل تطبيقين معاً ويضع البقية في الانتظار، وينبّهك عندما يصبح التطبيق جاهزاً للتثبيت."
+				: "Downloads keep going in the background and continue from where they stopped after a lost connection. Tap a download's circle to pause or resume it, and long press it to cancel. Ofuq shows the speed and time left, checks free space before starting, downloads two apps at a time while the rest wait in a queue, and lets you know when an app is ready to install.",
 			isCancel: true,
 			thankYou: true
 		)

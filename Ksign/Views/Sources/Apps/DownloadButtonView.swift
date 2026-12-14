@@ -6,7 +6,6 @@
 //
 
 import SwiftUI
-import Combine
 import AltSourceKit
 import NimbleViews
 
@@ -15,35 +14,12 @@ struct DownloadButtonView: View {
 	@ObservedObject private var downloadManager = DownloadManager.shared
 	@ObservedObject private var _installer = StoreInstaller.shared
 
-	@State private var downloadProgress: Double = 0
-	@State private var isWaiting = false
-	@State private var isPaused = false
-	@State private var cancellable: AnyCancellable?
-
 	var body: some View {
 		ZStack {
 			if let currentDownload = downloadManager.getDownload(by: app.currentUniqueId) {
-				ZStack {
-					Circle()
-						.trim(from: 0, to: downloadProgress)
-						.stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
-						.rotationEffect(.degrees(-90))
-						.frame(width: 31, height: 31)
-						.animation(.smooth, value: downloadProgress)
-
-					Image(systemName: _symbol)
-						.foregroundStyle(.tint)
-						.font(.footnote).bold()
-				}
-				.onTapGesture {
-					// Ofuq: a paused download continues from where it stopped.
-					if currentDownload.isPaused {
-						downloadManager.resumeDownload(currentDownload)
-					} else if downloadProgress <= 0.75 {
-						downloadManager.cancelDownload(currentDownload)
-					}
-				}
-				.compatTransition()
+				// Ofuq: a tap pauses or continues the download; Cancel Download is in its menu.
+				_DownloadRing(download: currentDownload)
+					.compatTransition()
 			} else if _installer.phase(for: app) == .signing {
 				// Downloaded, now being signed for the install.
 				ProgressView()
@@ -72,51 +48,38 @@ struct DownloadButtonView: View {
 				.compatTransition()
 			}
 		}
-		.onAppear(perform: setupObserver)
-		.onDisappear { cancellable?.cancel() }
-		.onChange(of: downloadManager.downloads.description) { _ in
-			setupObserver()
-		}
 		.animation(.easeInOut(duration: 0.3), value: downloadManager.getDownload(by: app.currentUniqueId) != nil)
 	}
+}
 
-	/// Ofuq: no connection (what was downloaded is kept, it continues by itself), or paused.
-	private var _symbol: String {
-		if downloadProgress >= 0.75 {
-			return "archivebox"
-		}
-		if isPaused {
-			return "play.fill"
-		}
-		if isWaiting {
-			return "wifi.slash"
-		}
-		return "square.fill"
-	}
+/// Ofuq: the circle of a download in the sources: its progress, and what a tap does (pause, continue).
+private struct _DownloadRing: View {
+	@ObservedObject var download: Download
 
-	private func setupObserver() {
-		cancellable?.cancel()
-		guard let download = downloadManager.getDownload(by: app.currentUniqueId) else {
-			downloadProgress = 0
-			isWaiting = false
-			isPaused = false
-			return
-		}
-		downloadProgress = download.overallProgress
-		isWaiting = download.isWaitingForNetwork
-		isPaused = download.isPaused
+	var body: some View {
+		ZStack {
+			Circle()
+				.trim(from: 0, to: download.overallProgress)
+				.stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
+				.rotationEffect(.degrees(-90))
+				.frame(width: 31, height: 31)
+				.animation(.smooth, value: download.overallProgress)
 
-		let publisher = Publishers.CombineLatest4(
-			download.$progress,
-			download.$unpackageProgress,
-			download.$isWaitingForNetwork,
-			download.$isPaused
-		)
-
-		cancellable = publisher.sink { _, _, waiting, paused in
-			downloadProgress = download.overallProgress
-			isWaiting = waiting
-			isPaused = paused
+			Image(systemName: DownloadControls.symbol(for: download))
+				.foregroundStyle(.tint)
+				.font(.footnote).bold()
 		}
+		.frame(width: 31, height: 31)
+		.contentShape(Circle())
+		.onTapGesture {
+			DownloadControls.tap(download)
+		}
+		.contextMenu {
+			DownloadMenuItems(download: download)
+		}
+		.accessibilityElement(children: .ignore)
+		.accessibilityLabel(DownloadControls.accessibilityLabel(for: download))
+		.accessibilityValue(download.statusText)
+		.accessibilityAddTraits(.isButton)
 	}
 }
