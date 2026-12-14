@@ -91,7 +91,12 @@ struct StoreInstallButton: View {
 			if let download {
 				StoreDownloadRing(download: download, style: style)
 					.onTapGesture {
-						_downloads.cancelDownload(download)
+						// Ofuq: a paused download continues from where it stopped.
+						if download.isPaused {
+							_downloads.resumeDownload(download)
+						} else {
+							_downloads.cancelDownload(download)
+						}
 					}
 			} else if phase == .signing {
 				Group {
@@ -177,13 +182,27 @@ struct StoreDownloadRing: View {
 				.trim(from: 0, to: progress)
 				.stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
 				.rotationEffect(.degrees(-90))
-			Image(systemName: download.unpackageProgress > 0 ? "archivebox.fill" : "stop.fill")
+			Image(systemName: _symbol)
 				.font(.system(size: 10, weight: .bold))
 				.foregroundStyle(tint)
 		}
 		.frame(width: 30, height: 30)
 		.contentShape(Circle())
 		.animation(.linear(duration: 0.2), value: progress)
+	}
+
+	/// Ofuq: no connection (what was downloaded is kept, it continues by itself), or paused.
+	private var _symbol: String {
+		if download.unpackageProgress > 0 {
+			return "archivebox.fill"
+		}
+		if download.isPaused {
+			return "play.fill"
+		}
+		if download.isWaitingForNetwork {
+			return "wifi.slash"
+		}
+		return "stop.fill"
 	}
 }
 

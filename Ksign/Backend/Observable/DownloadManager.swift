@@ -8,10 +8,20 @@
 //  server allows it), "http://" links are upgraded to "https://", and server errors (404, 500, ...)
 //  are reported clearly instead of being opened as a broken package.
 //
+//  Ofuq 1.9, background and resume:
+//  - Downloads from servers that send parts of a file (almost all: GitHub, CDNs) go through
+//    SegmentedTransfer, which writes into a file that is kept (DownloadStore). Without network the download
+//    shows "Waiting for connection…", keeps what it received, and continues from there as soon as the network
+//    is back. Closed by iOS (or by the user), it continues from there at the next launch, and the store still
+//    signs and installs it.
+//  - In the background Ofuq stays awake while something downloads: silent audio (Settings > App Features >
+//    Keep app running in background) on every iOS version, and the system's progress task on iOS 26. If iOS
+//    ends the background time anyway, the download is paused (nothing is lost) and continues when Ofuq opens.
+//
 
 import Foundation
 import Combine
-import UIKit.UIImpactFeedbackGenerator
+import UIKit
 import SwiftUI // For ByteCountFormatter
 import UserNotifications
 
@@ -23,6 +33,11 @@ class Download: Identifiable, @unchecked Sendable, ObservableObject {
 	@Published var bytesDownloaded: Int64 = 0
 	@Published var totalBytes: Int64 = 0
 	@Published var unpackageProgress: Double = 0.0
+	/// Ofuq: no connection (or the server does not answer for now). What was received is kept, and the
+	/// download continues by itself when the connection is back.
+	@Published var isWaitingForNetwork = false
+	/// Ofuq: stopped until Ofuq is opened again (iOS ended its time in the background). Nothing is lost.
+	@Published var isPaused = false
 
 	var overallProgress: Double {
 		onlyArchiving
@@ -44,7 +59,7 @@ class Download: Identifiable, @unchecked Sendable, ObservableObject {
 	}
     var task: URLSessionDownloadTask?
     var resumeData: Data?
-	/// How many times this download was retried after a network or server error.
+	/// How many times this download was retried after a server error.
 	var retries: Int = 0
 	/// Set once the download was started again from its original link after the server refused it (403, ...).
 	var restartedFresh = false
@@ -54,6 +69,20 @@ class Download: Identifiable, @unchecked Sendable, ObservableObject {
 	var transfer: SegmentedTransfer?
 	/// Set while asking the server whether the file can be downloaded in parts.
 	var isProbing = false
+	/// Ofuq: the size of the file, once the server agreed to send it in parts: a paused download continues
+	/// in parts from what it received.
+	var plan: SegmentedTransfer.Plan?
+	/// Ofuq: paused by iOS (not by the user): continues by itself when Ofuq is on screen again.
+	var pausedBySystem = false
+	/// Ofuq: connection errors in a row over one connection, or before the download started (they make the
+	/// wait longer).
+	var networkRetries = 0
+	/// Ofuq: times the server did not answer whether it sends parts while iOS said there was a network.
+	var onlineProbeFailures = 0
+	/// Ofuq: the next try while the download waits for the network (see DownloadManager._retryLater).
+	var retryAction: (() -> Void)?
+	/// Counts the waits: a wait that was overtaken (the network came back first) does nothing.
+	var retryGeneration = 0
 
 	let id: String
 	let url: URL
@@ -90,8 +119,14 @@ enum DownloadError: LocalizedError {
 class DownloadManager: NSObject, ObservableObject {
 	static let shared = DownloadManager()
 
-	/// Retries after a network or server error, waiting 2, 4 then 8 seconds.
+	/// Retries after a server error, waiting 2, 4 then 8 seconds.
 	static let maxRetries = 3
+	/// Ofuq: tries to reach the server while iOS says there is a network, before a download that is not
+	/// going in parts stops (a host that is gone). Without network it waits as long as needed.
+	static let maxOnlineNetworkRetries = 8
+	/// Ofuq: tries to ask a server whether it sends parts, while iOS says there is a network, before the
+	/// download goes over one connection instead (a server too slow to answer the question).
+	static let maxOnlineProbeRetries = 3
 
     @Published var downloads: [Download] = []
 
@@ -100,16 +135,11 @@ class DownloadManager: NSObject, ObservableObject {
 	}
 
     private var _session: URLSession!
+	private var _observers: [NSObjectProtocol] = []
+	private var _cancellables = Set<AnyCancellable>()
 
-    private func _updateBackgroundAudioState() {
-        if #unavailable(iOS 26.0){
-            if !downloads.isEmpty {
-                BackgroundAudioManager.shared.start()
-            } else  {
-                BackgroundAudioManager.shared.stop()
-            }
-        }
-    }
+	/// Ofuq: Ofuq stays awake in the background while this is held (see BackgroundAudioManager).
+	private static let _keepAwakeReason = "downloads"
 
     override init() {
         super.init()
@@ -121,6 +151,29 @@ class DownloadManager: NSObject, ObservableObject {
 		// Large games on slow connections can take a long time; this is the limit for the whole download.
 		configuration.timeoutIntervalForResource = 60 * 60 * 3
         _session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+
+		// Every way a download leaves the list (finished, failed, cancelled, imported elsewhere) updates
+		// whether Ofuq must stay awake.
+		$downloads
+			.sink { [weak self] downloads in
+				self?._updateKeepAwake(downloads)
+			}
+			.store(in: &_cancellables)
+
+		NetworkMonitor.shared.onChange = { [weak self] online in
+			self?._networkChanged(online: online)
+		}
+
+		let center = NotificationCenter.default
+		_observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+			self?._appBecameActive()
+		})
+		_observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+			self?._saveProgress()
+		})
+		_observers.append(center.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+			self?._saveProgress()
+		})
     }
 
 	// MARK: HTTPS
@@ -168,13 +221,13 @@ class DownloadManager: NSObject, ObservableObject {
             return existingDownload
         }
 		let download = Download(id: id, url: url)
+		// An earlier download of the same app that was cancelled may have left something: start clean.
+		DownloadStore.remove(id)
 
         downloads.append(download)
 		_begin(download)
 		if #available(iOS 26.0, *) {
 			BackgroundTaskManager.shared.startTask(for: id, filename: url.lastPathComponent)
-		} else {
-			_updateBackgroundAudioState()
 		}
         return download
     }
@@ -185,22 +238,85 @@ class DownloadManager: NSObject, ObservableObject {
 	) -> Download {
 		let download = Download(id: id, url: url, onlyArchiving: true)
 		downloads.append(download)
-		_updateBackgroundAudioState()
 		return download
 	}
 
+	/// Continues a paused download, or one that is not running (for example a second tap on the same app).
     func resumeDownload(_ download: Download) {
+		if download.isPaused {
+			download.isPaused = false
+			download.pausedBySystem = false
+			_continue(download)
+			_updateKeepAwake(downloads)
+			if #available(iOS 26.0, *), UIApplication.shared.applicationState == .active {
+				BackgroundTaskManager.shared.startTask(for: download.id, filename: download.fileName)
+			}
+			return
+		}
+
 		// Already downloading (for example a second tap on the same app): a new task would download it twice.
 		if download.isProbing || download.transfer != nil || download.task?.state == .running {
 			return
 		}
-		_restart(download)
-		_updateBackgroundAudioState()
+		_continue(download)
     }
+
+	/// Ofuq: stops `download` and keeps what it received; `resumeDownload` continues it from there.
+	/// `bySystem`: iOS ended the background time; it continues by itself when Ofuq is on screen again.
+	func pauseDownload(_ download: Download, bySystem: Bool = false) {
+		guard
+			!download.isPaused,
+			!download.onlyArchiving,
+			download.unpackageProgress == 0,
+			getDownload(by: download.id) === download
+		else {
+			return
+		}
+
+		download.isPaused = true
+		download.pausedBySystem = bySystem
+		download.isWaitingForNetwork = false
+		download.retryAction = nil
+		download.retryGeneration += 1
+
+		if let transfer = download.transfer {
+			download.transfer = nil
+			// Saves what each part received one last time (DownloadStore), then stops.
+			transfer.pause()
+		}
+		if let task = download.task {
+			download.task = nil
+			// Over one connection, the server may allow continuing too (resume data).
+			task.cancel(byProducingResumeData: { data in
+				DispatchQueue.main.async {
+					download.resumeData = data
+				}
+			})
+		}
+
+		_updateKeepAwake(downloads)
+		if #available(iOS 26.0, *) {
+			BackgroundTaskManager.shared.stopTask(for: download.id, success: false)
+		}
+	}
+
+	/// Continues `download` the way it was going: in parts from what was received, or over one connection.
+	private func _continue(_ download: Download) {
+		download.retryAction = nil
+		download.retryGeneration += 1
+
+		if let plan = download.plan {
+			_startParts(download, plan: plan, parts: DownloadStore.load(download.id)?.parts)
+		} else if download.task != nil || download.resumeData != nil {
+			_restart(download)
+		} else {
+			_begin(download)
+		}
+	}
 
 	static let browserUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1"
 
-	/// Starts the download again, from where it stopped when the server sent resume data.
+	/// Starts the download again over one connection, from where it stopped when the server sent resume data.
 	private func _restart(_ download: Download) {
 		let task: URLSessionDownloadTask
 		if let resumeData = download.resumeData {
@@ -219,8 +335,8 @@ class DownloadManager: NSObject, ObservableObject {
 
 	// MARK: Several connections
 
-	/// Big files from servers that allow it are downloaded over several connections at once
-	/// (see SegmentedTransfer), the rest over one, as before.
+	/// Files from servers that send parts are downloaded here, over several connections when they are big
+	/// (see SegmentedTransfer), and what was received is kept; the rest over one connection, as before.
 	private func _begin(_ download: Download) {
 		guard ["http", "https"].contains(download.url.scheme?.lowercased() ?? "") else {
 			_restart(download)
@@ -229,30 +345,108 @@ class DownloadManager: NSObject, ObservableObject {
 
 		download.isProbing = true
 		let url = download.url
-		let userAgent = download.usesBrowserUserAgent ? Self.browserUserAgent : nil
+		let wantsBrowser = download.usesBrowserUserAgent
 		Task.detached(priority: .userInitiated) { [weak self] in
-			let plan = await SegmentedTransfer.probe(url, userAgent: userAgent)
+			var userAgent = wantsBrowser ? DownloadManager.browserUserAgent : nil
+			var result = await SegmentedTransfer.probe(url, userAgent: userAgent)
+			// Some hosts refuse (401/403) what does not look like a browser.
+			if case .noParts(let status) = result, status == 401 || status == 403, userAgent == nil {
+				let asBrowser = await SegmentedTransfer.probe(url, userAgent: DownloadManager.browserUserAgent)
+				if case .parts = asBrowser {
+					result = asBrowser
+					userAgent = DownloadManager.browserUserAgent
+				}
+			}
+
+			let probe = result
+			let usesBrowser = userAgent != nil
 			await MainActor.run {
 				download.isProbing = false
-				// Cancelled by the user meanwhile?
-				guard let self, self.getDownload(by: download.id) === download else { return }
-				if let plan {
-					self._startParts(download, plan: plan, userAgent: userAgent)
-				} else {
+				// Cancelled or paused meanwhile?
+				guard let self, self.getDownload(by: download.id) === download, !download.isPaused else { return }
+
+				switch probe {
+				case .parts(let plan):
+					download.usesBrowserUserAgent = usesBrowser
+					download.networkRetries = 0
+					download.onlineProbeFailures = 0
+					download.plan = plan
+					self._startParts(download, plan: plan, parts: nil)
+				case .noParts:
+					// The usual download, over one connection, with its own retries and messages.
 					self._restart(download)
+				case .unreachable(let error):
+					if NetworkMonitor.shared.isOnline {
+						download.onlineProbeFailures += 1
+						if download.onlineProbeFailures >= Self.maxOnlineProbeRetries {
+							// There is a network but the question gets no answer: download it the usual way.
+							self._restart(download)
+							return
+						}
+					}
+					self._retryLater(download, error: error, giveUpWhenOnline: false) { [weak self] in
+						self?._begin(download)
+					}
 				}
 			}
 		}
 	}
 
-	private func _startParts(_ download: Download, plan: SegmentedTransfer.Plan, userAgent: String?) {
-		let transfer = SegmentedTransfer(url: download.url, plan: plan, userAgent: userAgent)
+	/// Downloads `download` in parts. `parts`: what it received before (saved on disk), to continue from there.
+	private func _startParts(_ download: Download, plan: SegmentedTransfer.Plan, parts: [SegmentedTransfer.PartState]?) {
+		let transfer = SegmentedTransfer(
+			url: download.url,
+			plan: plan,
+			file: DownloadStore.partFile(for: download.id),
+			restoring: parts,
+			userAgent: download.usesBrowserUserAgent ? Self.browserUserAgent : nil
+		)
 		download.transfer = transfer
+		download.plan = plan
 		download.totalBytes = plan.total
+		if let parts {
+			// Shows what was kept straight away, before the first new byte.
+			let received = parts.reduce(0) { $0 + $1.received }
+			download.bytesDownloaded = received
+			download.progress = Double(received) / Double(max(plan.total, 1))
+		}
+
+		let id = download.id
+		let url = download.url
+		let usesBrowser = download.usesBrowserUserAgent
+		// Only this transfer saves the download from now on: a late save from the one before it (paused just
+		// before) can't overwrite what this one received.
+		let owner = UUID()
+		DownloadStore.begin(id, owner: owner)
+		transfer.onCheckpoint = { parts in
+			DownloadStore.save(
+				DownloadStore.Record(
+					id: id,
+					url: url,
+					usesBrowserUserAgent: usesBrowser,
+					plan: plan,
+					parts: parts,
+					install: nil,
+					saved: Date()
+				),
+				owner: owner
+			)
+		}
+
+		transfer.onWaitingChange = { [weak download] waiting in
+			DispatchQueue.main.async {
+				guard let download, download.transfer === transfer else { return }
+				download.isWaitingForNetwork = waiting
+			}
+		}
 
 		transfer.onProgress = { [weak download] received, total in
 			DispatchQueue.main.async {
 				guard let download else { return }
+				// New data: the connection is back (also when the wait was only seen by NetworkMonitor).
+				if received > download.bytesDownloaded, download.isWaitingForNetwork {
+					download.isWaitingForNetwork = false
+				}
 				download.progress = Double(received) / Double(max(total, 1))
 				download.bytesDownloaded = received
 				download.totalBytes = total
@@ -265,12 +459,12 @@ class DownloadManager: NSObject, ObservableObject {
 		transfer.onFinish = { [weak self] result in
 			DispatchQueue.main.async {
 				guard let self, self.getDownload(by: download.id) === download, download.transfer === transfer else {
-					if case .success(let file) = result {
-						try? FileManager.default.removeItem(at: file)
-					}
+					// Cancelled meanwhile (cancelling deletes the file). Paused meanwhile: the file stays,
+					// the download continues from it.
 					return
 				}
 				download.transfer = nil
+				download.isWaitingForNetwork = false
 
 				switch result {
 				case .success(let file):
@@ -279,8 +473,15 @@ class DownloadManager: NSObject, ObservableObject {
 						self._open(download, downloadedFile: file, fileName: fileName)
 					}
 				case .failure(let error):
+					DownloadStore.remove(download.id)
+					if Self._isFileError(error) {
+						// No space left, ...: another download would fail the same way.
+						self._fail(download, error: error)
+						return
+					}
 					// The usual download, over one connection, with its own retries and messages.
 					print("Download \(download.id) in parts stopped (\(error)), downloading it over one connection")
+					download.plan = nil
 					download.progress = 0
 					download.bytesDownloaded = 0
 					self._restart(download)
@@ -291,18 +492,30 @@ class DownloadManager: NSObject, ObservableObject {
 		transfer.start()
 	}
 
+	/// Errors writing the file (no space left...), as opposed to the server or the network.
+	private static func _isFileError(_ error: Error) -> Bool {
+		if let failure = error as? SegmentedTransfer.Failure {
+			if case .cannotCreateFile = failure { return true }
+			return false
+		}
+		let domain = (error as NSError).domain
+		return domain == NSCocoaErrorDomain || domain == NSPOSIXErrorDomain
+	}
+
     func cancelDownload(_ download: Download) {
 		// Leave the list first, so the "cancelled" error that follows is not taken for a network error.
         if let index = downloads.firstIndex(where: { $0.id == download.id }) {
             downloads.remove(at: index)
-            _updateBackgroundAudioState()
             if #available(iOS 26.0, *) {
                 BackgroundTaskManager.shared.stopTask(for: download.id, success: false)
             }
         }
+		download.retryAction = nil
+		download.retryGeneration += 1
         download.task?.cancel()
 		download.transfer?.cancel()
 		download.transfer = nil
+		DownloadStore.remove(download.id)
     }
 
 	/// Downloads and imports the user started (Import from Files / URL, an .ipa shared to Ofuq), shown at the top.
@@ -322,20 +535,142 @@ class DownloadManager: NSObject, ObservableObject {
 		return downloads.first(where: { $0.task == task })
 	}
 
+	// MARK: Kept across launches
+
+	/// Ofuq: downloads that were not finished when Ofuq was closed continue from where they stopped, and the
+	/// ones started with Install in the store are still signed and installed. Called once at launch.
+	func restoreSavedDownloads() {
+		for record in DownloadStore.loadAll() {
+			guard
+				getDownload(by: record.id) == nil,
+				!downloads.contains(where: { $0.url == record.url })
+			else {
+				continue
+			}
+
+			let download = Download(id: record.id, url: record.url)
+			download.usesBrowserUserAgent = record.usesBrowserUserAgent
+			if let install = record.install {
+				DownloadStore.setInstall(install, for: record.id)
+			}
+			downloads.append(download)
+
+			if let install = record.install {
+				StoreInstaller.shared.restoreInstall(
+					id: record.id,
+					bundleID: install.bundleID,
+					certificateUUID: install.certificateUUID
+				)
+			}
+			print("Download \(record.id) continues from what was saved")
+			_startParts(download, plan: record.plan, parts: record.parts)
+			if #available(iOS 26.0, *) {
+				BackgroundTaskManager.shared.startTask(for: record.id, filename: download.fileName)
+			}
+		}
+	}
+
+	/// Saves what every download received (Ofuq goes to the background, or is closed).
+	private func _saveProgress() {
+		for download in downloads {
+			download.transfer?.checkpointNow()
+		}
+	}
+
+	// MARK: Network / background
+
+	/// Waits, then runs `action` (another try), or at once when the network comes back. The download shows
+	/// "Waiting for connection…" meanwhile. `giveUpWhenOnline`: when iOS says there is a network and the server
+	/// still can't be reached after several tries, the download stops with `error` (a host that is gone).
+	/// Without network it waits as long as needed. Main queue.
+	private func _retryLater(_ download: Download, error: Error, giveUpWhenOnline: Bool, _ action: @escaping () -> Void) {
+		download.networkRetries += 1
+		if giveUpWhenOnline, NetworkMonitor.shared.isOnline, download.networkRetries > Self.maxOnlineNetworkRetries {
+			_fail(download, error: error)
+			return
+		}
+
+		download.isWaitingForNetwork = true
+		download.retryAction = action
+		download.retryGeneration += 1
+		let generation = download.retryGeneration
+		let delay = min(pow(2.0, Double(download.networkRetries)), 30) // 2, 4, 8, 16, 30, 30... seconds
+		print("Download \(download.id) waits for the connection (\(error.localizedDescription)), next try in \(Int(delay)) s")
+
+		DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak download] in
+			guard let self, let download, download.retryGeneration == generation else { return }
+			self._runRetry(download)
+		}
+	}
+
+	/// Runs the try `download` waits for, if any. Main queue.
+	private func _runRetry(_ download: Download) {
+		guard
+			let action = download.retryAction,
+			getDownload(by: download.id) === download,
+			!download.isPaused
+		else {
+			return
+		}
+		download.retryAction = nil
+		download.retryGeneration += 1
+		action()
+	}
+
+	/// The network is back (or Ofuq is on screen again): every waiting download tries at once.
+	private func _retryWaitingNow() {
+		for download in downloads where !download.isPaused {
+			_runRetry(download)
+			download.transfer?.retryNow()
+		}
+	}
+
+	private func _networkChanged(online: Bool) {
+		if online {
+			_retryWaitingNow()
+			return
+		}
+		for download in downloads where !download.isPaused && !download.onlyArchiving && download.progress < 1 {
+			download.isWaitingForNetwork = true
+		}
+	}
+
+	private func _appBecameActive() {
+		// Paused by iOS in the background: continue now.
+		for download in downloads where download.isPaused && download.pausedBySystem {
+			resumeDownload(download)
+		}
+		_retryWaitingNow()
+	}
+
+	/// Ofuq (iOS 26): iOS ended the background time of this download (no progress for a while, or Stop in
+	/// its banner). When silent audio keeps Ofuq awake, or Ofuq is on screen, the download goes on. Otherwise
+	/// it is paused now, with what it received saved, and continues when Ofuq is opened again.
+	func backgroundTimeEnded(for id: String) {
+		guard let download = getDownload(by: id) else { return }
+		if BackgroundAudioManager.shared.isKeepingAwake || UIApplication.shared.applicationState == .active {
+			download.transfer?.checkpointNow()
+			return
+		}
+		pauseDownload(download, bySystem: true)
+	}
+
+	/// Keeps Ofuq awake in the background while something downloads or imports.
+	private func _updateKeepAwake(_ downloads: [Download]) {
+		if downloads.contains(where: { !$0.isPaused }) {
+			BackgroundAudioManager.shared.hold(Self._keepAwakeReason)
+		} else {
+			BackgroundAudioManager.shared.release(Self._keepAwakeReason)
+		}
+	}
+
 	// MARK: Retry / failure
 
-	/// Errors worth another try: a slow, dropped or not yet available connection.
+	/// Errors worth another try, other than the network ones (see SegmentedTransfer.isConnectivityError).
 	private static func _isRetryable(_ error: NSError) -> Bool {
 		guard error.domain == NSURLErrorDomain else { return false }
 		switch error.code {
-		case NSURLErrorTimedOut,
-			 NSURLErrorNetworkConnectionLost,
-			 NSURLErrorNotConnectedToInternet,
-			 NSURLErrorCannotConnectToHost,
-			 NSURLErrorCannotFindHost,
-			 NSURLErrorDNSLookupFailed,
-			 NSURLErrorSecureConnectionFailed,
-			 NSURLErrorCallIsActive,
+		case NSURLErrorSecureConnectionFailed,
 			 NSURLErrorResourceUnavailable:
 			return true
 		default:
@@ -354,9 +689,16 @@ class DownloadManager: NSObject, ObservableObject {
 		statusCode == 401 || statusCode == 403 || statusCode == 410 || statusCode == 416
 	}
 
-	/// Retries `download` after a short wait, or reports `error` once the retries are used up.
-	/// Must be called on the main queue.
+	/// Retries `download` (over one connection) after a short wait, or reports `error` once the retries are
+	/// used up. A lost connection waits for the network instead. Must be called on the main queue.
 	private func _retryOrFail(_ download: Download, error: Error, retryable: Bool) {
+		if SegmentedTransfer.isConnectivityError(error) {
+			_retryLater(download, error: error, giveUpWhenOnline: true) { [weak self] in
+				self?._restart(download)
+			}
+			return
+		}
+
 		guard retryable, download.retries < Self.maxRetries else {
 			_fail(download, error: error)
 			return
@@ -367,8 +709,8 @@ class DownloadManager: NSObject, ObservableObject {
 		print("Download \(download.id) failed (\(error.localizedDescription)), retry \(download.retries) of \(Self.maxRetries) in \(Int(delay)) s")
 
 		DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-			// Cancelled by the user meanwhile?
-			guard let self, self.getDownload(by: download.id) === download else { return }
+			// Cancelled or paused by the user meanwhile?
+			guard let self, self.getDownload(by: download.id) === download, !download.isPaused else { return }
 			self._restart(download)
 		}
 	}
@@ -377,6 +719,8 @@ class DownloadManager: NSObject, ObservableObject {
 	private func _fail(_ download: Download, error: Error) {
 		// The store shows its own message for the apps it installs.
 		let handledByStore = StoreInstaller.shared.handles(download.id)
+		DownloadStore.remove(download.id)
+		download.retryAction = nil
 
 		NotificationCenter.default.post(
 			name: .ofuqPackageImportFailed,
@@ -387,7 +731,6 @@ class DownloadManager: NSObject, ObservableObject {
 		if let index = getDownloadIndex(by: download.id) {
 			downloads.remove(at: index)
 		}
-		_updateBackgroundAudioState()
 		if #available(iOS 26.0, *) {
 			BackgroundTaskManager.shared.stopTask(for: download.id, success: false)
 		}
@@ -444,6 +787,9 @@ extension DownloadManager: URLSessionDownloadDelegate {
 				}
 				if let dl = dl, let index = DownloadManager.shared.getDownloadIndex(by: dl.id) {
 					DownloadManager.shared.downloads.remove(at: index)
+					if #available(iOS 26.0, *) {
+						BackgroundTaskManager.shared.stopTask(for: dl.id, success: err == nil)
+					}
 				}
 				if err == nil {
 					self._notifyDownloadCompleted(fileName: url.lastPathComponent)
@@ -516,6 +862,8 @@ extension DownloadManager: URLSessionDownloadDelegate {
 			let destinationURL = downloadDir.appendingPathComponent(fileName)
 			try FileManager.default.removeFileIfNeeded(at: destinationURL)
 			try FileManager.default.moveItem(at: location, to: destinationURL)
+			// Ofuq: downloaded; nothing to continue at the next launch any more.
+			DownloadStore.remove(download.id)
 			self.handlePachageFile(url: destinationURL, dl: download) { err in
 				if let error = err {
 					print("Error handling downloaded file: \(error.localizedDescription)")
@@ -539,11 +887,22 @@ extension DownloadManager: URLSessionDownloadDelegate {
 			: 0
             download.bytesDownloaded = totalBytesWritten
             download.totalBytes = totalBytesExpectedToWrite
+			download.networkRetries = 0
+			if download.isWaitingForNetwork {
+				download.isWaitingForNetwork = false
+			}
             if #available(iOS 26.0, *) {
                 BackgroundTaskManager.shared.updateProgress(for: download.id, progress: download.overallProgress)
             }
         }
     }
+
+	func urlSession(_ session: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
+		guard let downloadTask = task as? URLSessionDownloadTask else { return }
+		DispatchQueue.main.async {
+			self.getDownloadTask(by: downloadTask)?.isWaitingForNetwork = true
+		}
+	}
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard
@@ -554,7 +913,7 @@ extension DownloadManager: URLSessionDownloadDelegate {
 		}
 
 		DispatchQueue.main.async {
-			// A download cancelled by the user has already left the list; a retried one has a new task.
+			// A download cancelled or paused by the user has no task here any more; a retried one has a new task.
 			guard let download = self.getDownloadTask(by: downloadTask) else { return }
 
 			let nsError = error as NSError
