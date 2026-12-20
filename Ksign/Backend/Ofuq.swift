@@ -27,4 +27,8 @@ enum Ofuq {
 	static let bannersIndex = "https://raw.githubusercontent.com/ufuq-official/ofuq/main/banners/index.json"
 	/// The large pictures between the apps of the Today tab: the `cards/` folder (see cards/README.md).
 	static let cardsIndex = "https://raw.githubusercontent.com/ufuq-official/ofuq/main/cards/index.json"
+
+	/// App protection: the app tells the site which certificate signed it, and a blocked copy is locked
+	/// (see OfuqLicense.swift and Wasl > "حماية التطبيق").
+	static let licenseCheck = "https://ofuq-store.com/api/app/check"
 }

@@ -20,10 +20,12 @@ struct FeatherApp: App {
 	@StateObject var accentColorManager = AccentColorManager.shared
     @StateObject var extractManager = ExtractManager.shared
 	@StateObject var logsManager = LogsManager.shared
+	@StateObject var license = OfuqLicense.shared
 	let storage = Storage.shared
 
 	var body: some Scene {
 		WindowGroup {
+			ZStack {
 			VStack {
                 ExtractHeaderView(extractManager: extractManager)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -43,6 +45,18 @@ struct FeatherApp: App {
 				accentColorManager.updateGlobalTintColor()
 				if logsManager.isCapturing { logsManager.startCapture() }
 					_applyInterfaceStyle()
+			}
+
+				// Ofuq: a copy signed with a certificate the owner blocked is locked (OfuqLicense).
+				if let message = license.blockedMessage {
+					OfuqLockView(license: license, message: message)
+						.transition(.opacity)
+						.zIndex(1)
+				}
+			}
+			.onAppear { license.check(force: true) }
+			.onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+				license.check()
 			}
 		}
 	}
