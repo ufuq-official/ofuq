@@ -37,6 +37,8 @@ jobs:
           # Ofuq 2 reads the -v2 copies through ofuq-store.com; index.json is what older versions read.
           cp banners/index.json banners/index-v2.json
           cp cards/index.json cards/index-v2.json
+          # Ofuq 1.x is stopped: its index.json shows only the "stopped" picture (see write_retired_index.py).
+          python3 .github/scripts/write_retired_index.py
 
       - name: Save the lists
         run: |

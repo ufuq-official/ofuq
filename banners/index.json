@@ -1,25 +1,8 @@
 {
   "banners": [
     {
-      "image": "https://raw.githubusercontent.com/ufuq-official/ofuq/main/banners/00-update-ofuq-1-8.png?v=9c54377b2a2c",
+      "image": "https://raw.githubusercontent.com/ufuq-official/ofuq/main/retired/ofuq-1-stopped.png?v=1",
       "link": "https://t.me/ofuq_store"
-    },
-    {
-      "image": "https://raw.githubusercontent.com/ufuq-official/ofuq/main/banners/01-community.jpg?v=cac452ac8c24",
-      "link": "https://t.me/ofuq_store"
-    },
-    {
-      "image": "https://raw.githubusercontent.com/ufuq-official/ofuq/main/banners/02-certificates.jpg?v=25e6e3c1af13",
-      "link": "https://t.me/ofuq_store"
-    },
-    {
-      "image": "https://raw.githubusercontent.com/ufuq-official/ofuq/main/banners/03-entertainment.jpg?v=6f37ec3b1c1e"
-    },
-    {
-      "image": "https://raw.githubusercontent.com/ufuq-official/ofuq/main/banners/04-tools.jpg?v=e4055f626696"
-    },
-    {
-      "image": "https://raw.githubusercontent.com/ufuq-official/ofuq/main/banners/05-games.jpg?v=94edc65ef64c"
     }
   ]
 }

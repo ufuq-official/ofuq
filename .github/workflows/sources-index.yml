@@ -9,6 +9,7 @@ on:
     paths:
       - "sources/**"
       - ".github/scripts/build_sources_index.py"
+      - ".github/scripts/write_retired_index.py"
       - ".github/workflows/sources-index.yml"
 
 concurrency:
@@ -35,6 +36,8 @@ jobs:
         run: |
           python3 .github/scripts/build_sources_index.py
           cp sources/index.json sources/index-v2.json
+          # Ofuq 1.x is stopped: its index.json lists no sources (see write_retired_index.py).
+          python3 .github/scripts/write_retired_index.py
 
       - name: Save the list
         run: |
