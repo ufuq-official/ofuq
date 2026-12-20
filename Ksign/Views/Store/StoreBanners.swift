@@ -25,9 +25,9 @@ struct StoreBanner: Hashable, Identifiable {
 
 final class StoreBanners: ObservableObject {
 	/// The pictures at the top (banners/ folder).
-	static let shared = StoreBanners(index: Ofuq.bannersIndex, file: "OfuqBanners.json")
+	static let shared = StoreBanners(index: { Ofuq.bannersIndex }, file: "OfuqBanners.json")
 	/// The large pictures between the apps (cards/ folder).
-	static let cards = StoreBanners(index: Ofuq.cardsIndex, file: "OfuqCards.json")
+	static let cards = StoreBanners(index: { Ofuq.cardsIndex }, file: "OfuqCards.json")
 
 	@Published private(set) var items: [StoreBanner] = []
 
@@ -41,7 +41,8 @@ final class StoreBanners: ObservableObject {
 		let cards: [Entry]?
 	}
 
-	private let _index: String
+	/// Read each time: Ofuq 2 gets the list from ofuq-store.com with the activation session.
+	private let _index: () -> String
 	private let _file: URL
 
 	private static let _prefetcher = ImagePrefetcher(
@@ -56,7 +57,7 @@ final class StoreBanners: ObservableObject {
 	private var _isRefreshing = false
 	private var _lastRefresh: Date?
 
-	private init(index: String, file: String) {
+	private init(index: @escaping () -> String, file: String) {
 		self._index = index
 		self._file = FileManager.default
 			.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -78,7 +79,7 @@ final class StoreBanners: ObservableObject {
 		if !force, let last = _lastRefresh, Date().timeIntervalSince(last) < Self._freshness {
 			return
 		}
-		guard !_isRefreshing, let url = URL(string: _index) else { return }
+		guard !_isRefreshing, let url = URL(string: _index()) else { return }
 		_isRefreshing = true
 		defer { _isRefreshing = false }
 

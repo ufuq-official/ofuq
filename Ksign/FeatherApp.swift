@@ -47,9 +47,9 @@ struct FeatherApp: App {
 					_applyInterfaceStyle()
 			}
 
-				// Ofuq: a copy signed with a certificate the owner blocked is locked (OfuqLicense).
-				if let message = license.blockedMessage {
-					OfuqLockView(license: license, message: message)
+				// Ofuq 2: activation code first, then the app only while the site allows this device (OfuqLicense).
+				if license.state != .allowed {
+					OfuqLockView(license: license)
 						.transition(.opacity)
 						.zIndex(1)
 				}

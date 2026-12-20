@@ -2,17 +2,23 @@
 //  OfuqLicense.swift
 //  Ofuq
 //
-//  Ofuq app protection. Every time the app opens (and comes back to the front, at most every few
-//  minutes) it tells ofuq-store.com which certificate signed it: the Team ID and team name in its
-//  embedded.mobileprovision, plus a random id for this install kept in the keychain.
+//  Ofuq 2 activation. The first time the app opens it asks for the activation code written on the
+//  customer's payment receipt (Wasl). ofuq-store.com checks the code against the receipts: it must exist,
+//  not be cancelled and not be expired, and it works on one device. The app then gets a session, kept in
+//  the keychain of this device only.
 //
-//  The owner sees every team and device on the Wasl page ("حماية التطبيق"). A copy re-signed with
-//  someone else's certificate shows up there as an unknown team, and the owner can block that team or
-//  that device, or allow only his own teams. A blocked copy gets the lock screen (OfuqLockView).
+//  Every launch (and when the app comes back to the front, at most every few minutes) the session is
+//  checked again. The server can answer that the code was cancelled, the subscription expired, or this
+//  device / this certificate was blocked: the app then shows the lock screen (OfuqLockView).
 //
-//  Only an explicit "blocked" answer locks the app. No network or a server error never locks a copy
-//  that was not blocked before, so subscribers are not locked out by an outage. A blocked copy stays
-//  locked offline until the server answers "allowed" again.
+//  The store's content (sources, banners, cards, the Ofuq catalog and every download) is only served
+//  by the site with a valid session. So a copy with this screen removed still gets nothing from Ofuq.
+//
+//  The app also sends which certificate signed it (Team ID and name from embedded.mobileprovision), so
+//  the owner sees copies re-signed by someone else in Wasl > "حماية التطبيق".
+//
+//  Offline: an activated device keeps working for a few days since the last successful check, then
+//  needs the internet once to check again.
 //
 
 import Foundation
@@ -22,92 +28,213 @@ import Security
 final class OfuqLicense: ObservableObject {
 	static let shared = OfuqLicense()
 
-	/// The message of the lock screen; nil while the app is allowed.
-	@Published private(set) var blockedMessage: String?
+	enum State: Equatable {
+		/// First check of this launch, nothing known yet.
+		case checking
+		case allowed
+		/// No (valid) session: the code has to be entered.
+		case needsActivation
+		/// Locked, with the server's message.
+		case locked(String)
+	}
+
+	@Published private(set) var state: State = .checking
+	@Published private(set) var isBusy = false
+	/// A message under the code field (wrong code, code in use, ...).
+	@Published private(set) var activationError: String?
 	/// Where the lock screen's button goes.
 	@Published private(set) var contact: String = Ofuq.telegramChannel
-	@Published private(set) var isChecking = false
+	/// The customer's name and the end of the subscription, from the receipt.
+	@Published private(set) var customerName = ""
+	@Published private(set) var expires: Date?
 
-	private static let _blockedKey = "ofuq.license.blockedMessage"
+	private static let _lastOkKey = "ofuq.license.lastOk"
+	private static let _lockedKey = "ofuq.license.locked"
 	private static let _contactKey = "ofuq.license.contact"
+	private static let _nameKey = "ofuq.license.name"
+	private static let _expiresKey = "ofuq.license.expires"
 	private static let _keychainService = "ofuq.license"
-	private static let _keychainAccount = "installId"
+	private static let _installAccount = "installId"
+	private static let _sessionAccount = "session"
 	/// Coming back to the front checks again only after this long.
 	private static let _minInterval: TimeInterval = 5 * 60
+	/// How long an activated device works without reaching the site.
+	private static let _offlineGrace: TimeInterval = 3 * 24 * 3600
+	private static let _offlineMessage = "أفق يحتاج اتصال بالإنترنت حتى يتحقق من اشتراكك. اتصل بالإنترنت واضغط \"تحقق مرة ثانية\"."
 
 	private var _lastCheck: Date?
 
 	private init() {
-		blockedMessage = UserDefaults.standard.string(forKey: Self._blockedKey)
-		contact = UserDefaults.standard.string(forKey: Self._contactKey) ?? Ofuq.telegramChannel
+		let defaults = UserDefaults.standard
+		contact = defaults.string(forKey: Self._contactKey) ?? Ofuq.telegramChannel
+		customerName = defaults.string(forKey: Self._nameKey) ?? ""
+		let expiresMs = defaults.double(forKey: Self._expiresKey)
+		expires = expiresMs > 0 ? Date(timeIntervalSince1970: expiresMs / 1000) : nil
+
+		if let locked = defaults.string(forKey: Self._lockedKey) {
+			state = .locked(locked)
+		} else if Self._session() == nil {
+			state = .needsActivation
+		} else if Self._withinGrace() {
+			// Opens at once; the check runs right after.
+			state = .allowed
+		} else {
+			state = .checking
+		}
+	}
+
+	// MARK: - Links of the store (used by Ofuq.swift)
+
+	/// The store content list `name` for this device, or "" without a session (nothing is loaded then).
+	static func feedURL(_ name: String) -> String {
+		guard let session = _session() else { return "" }
+		return "\(Ofuq.api)/feed/\(name)?s=\(session)"
 	}
 
 	/// A short code for this install, shown on the lock screen so a subscriber can send it to the owner.
 	var installId: String { Self._installId() }
 
-	/// Asks the server. Quiet: a failure only keeps the current state.
+	// MARK: - Checking
+
+	/// Asks the site whether this device may use Ofuq.
 	func check(force: Bool = false) {
 		DispatchQueue.main.async {
-			guard !self.isChecking else { return }
+			guard !self.isBusy else { return }
 			if !force, let last = self._lastCheck, Date().timeIntervalSince(last) < Self._minInterval { return }
-			self._lastCheck = Date()
-			self.isChecking = true
-
-			guard let url = URL(string: Ofuq.licenseCheck),
-				  let body = try? JSONSerialization.data(withJSONObject: Self._payload())
-			else {
-				self.isChecking = false
+			guard let session = Self._session() else {
+				if case .locked = self.state {} else { self.state = .needsActivation }
 				return
 			}
-
-			var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-			request.httpMethod = "POST"
-			request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-			request.setValue("application/json", forHTTPHeaderField: "Accept")
-			request.httpBody = body
-
-			URLSession.shared.dataTask(with: request) { data, response, _ in
-				var status: String?
-				var message: String?
-				var contact: String?
-				if
-					(response as? HTTPURLResponse)?.statusCode == 200,
-					let data,
-					let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-				{
-					status = json["status"] as? String
-					message = json["message"] as? String
-					contact = json["contact"] as? String
-				}
-				DispatchQueue.main.async {
-					self.isChecking = false
-					switch status {
-					case "blocked":
-						self._setBlocked(message ?? "هذه النسخة من أفق غير مرخّصة.", contact: contact)
-					case "allowed":
-						self._setBlocked(nil, contact: nil)
-					default:
-						break // no network or a server error: nothing changes
-					}
-				}
-			}.resume()
+			self._lastCheck = Date()
+			var payload = Self._payload()
+			payload["session"] = session
+			self._post("check", payload) { json in
+				self._handle(json, newSession: nil)
+			}
 		}
 	}
 
-	private func _setBlocked(_ message: String?, contact: String?) {
-		let defaults = UserDefaults.standard
-		if let message {
-			defaults.set(message, forKey: Self._blockedKey)
-		} else {
-			defaults.removeObject(forKey: Self._blockedKey)
+	/// Sends the code typed by the customer.
+	func activate(code: String) {
+		let typed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+		guard !typed.isEmpty else { return }
+		DispatchQueue.main.async {
+			guard !self.isBusy else { return }
+			self.activationError = nil
+			var payload = Self._payload()
+			payload["code"] = typed
+			self._post("activate", payload) { json in
+				guard let json else {
+					self.activationError = "ما قدرنا نوصل للسيرفر. تأكد من الإنترنت وحاول مرة ثانية."
+					return
+				}
+				let status = json["status"] as? String
+				if status == "allowed", let session = json["session"] as? String, !session.isEmpty {
+					self._handle(json, newSession: session)
+				} else if status == "blocked" {
+					self._handle(json, newSession: nil)
+				} else {
+					self.activationError = json["message"] as? String ?? "الكود غير صحيح."
+				}
+			}
 		}
-		if let contact, URL(string: contact)?.scheme == "https" {
+	}
+
+	private func _post(_ path: String, _ payload: [String: Any], done: @escaping ([String: Any]?) -> Void) {
+		guard
+			let url = URL(string: "\(Ofuq.api)/\(path)"),
+			let body = try? JSONSerialization.data(withJSONObject: payload)
+		else {
+			done(nil)
+			return
+		}
+		isBusy = true
+		var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+		request.httpMethod = "POST"
+		request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+		request.setValue("application/json", forHTTPHeaderField: "Accept")
+		request.httpBody = body
+
+		URLSession.shared.dataTask(with: request) { data, response, _ in
+			var json: [String: Any]?
+			if (response as? HTTPURLResponse)?.statusCode == 200, let data {
+				json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+			}
+			DispatchQueue.main.async {
+				self.isBusy = false
+				done(json)
+			}
+		}.resume()
+	}
+
+	/// Main queue only.
+	private func _handle(_ json: [String: Any]?, newSession: String?) {
+		let defaults = UserDefaults.standard
+		if let contact = json?["contact"] as? String, URL(string: contact)?.scheme == "https" {
 			defaults.set(contact, forKey: Self._contactKey)
 			self.contact = contact
 		}
-		if blockedMessage != message {
-			blockedMessage = message
+
+		guard let json, let status = json["status"] as? String else {
+			// No answer (no internet, site down): nothing changes while the grace period lasts.
+			if state == .checking || (state == .allowed && !Self._withinGrace()) {
+				state = .locked(Self._offlineMessage)
+			}
+			return
 		}
+
+		let message = json["message"] as? String ?? "هذه النسخة من أفق موقوفة. راجع الإدارة."
+		switch status {
+		case "allowed":
+			if let newSession { Self._writeKeychain(Self._sessionAccount, newSession) }
+			defaults.set(Date().timeIntervalSince1970, forKey: Self._lastOkKey)
+			defaults.removeObject(forKey: Self._lockedKey)
+			if let name = json["name"] as? String {
+				customerName = name
+				defaults.set(name, forKey: Self._nameKey)
+			}
+			if let ms = json["expires"] as? Double, ms > 0 {
+				expires = Date(timeIntervalSince1970: ms / 1000)
+				defaults.set(ms, forKey: Self._expiresKey)
+			}
+			let wasAllowed = state == .allowed
+			state = .allowed
+			activationError = nil
+			if !wasAllowed || newSession != nil {
+				_reloadStore()
+			}
+		case "needs_activation":
+			// The code was cancelled or released: the old session is useless.
+			Self._deleteKeychain(Self._sessionAccount)
+			defaults.removeObject(forKey: Self._lastOkKey)
+			defaults.removeObject(forKey: Self._lockedKey)
+			state = .needsActivation
+		case "expired", "blocked":
+			defaults.removeObject(forKey: Self._lastOkKey)
+			if status == "blocked" {
+				// Stays locked offline until the site says otherwise.
+				defaults.set(message, forKey: Self._lockedKey)
+			}
+			state = .locked(message)
+		default:
+			break
+		}
+	}
+
+	/// The store's lists are read again with the new session.
+	private func _reloadStore() {
+		RemoteSources.sync()
+		Task { @MainActor in
+			await StoreBanners.shared.refresh(force: true)
+			await StoreBanners.cards.refresh(force: true)
+		}
+	}
+
+	private static func _withinGrace() -> Bool {
+		let last = UserDefaults.standard.double(forKey: _lastOkKey)
+		guard last > 0 else { return false }
+		let age = Date().timeIntervalSince1970 - last
+		return age >= 0 && age < _offlineGrace
 	}
 
 	// MARK: - What the app sends
@@ -157,23 +284,31 @@ final class OfuqLicense: ObservableObject {
 		}
 	}
 
-	// MARK: - Install id (keychain, so it stays the same after the app is deleted and installed again)
+	// MARK: - Keychain (this device only; the install id stays the same after reinstalling)
 
-	private static func _installId() -> String {
-		if let existing = _readKeychain() { return existing }
-		let fresh = UUID().uuidString
-		_writeKeychain(fresh)
-		return _readKeychain() ?? fresh
+	private static func _session() -> String? {
+		_readKeychain(_sessionAccount)
 	}
 
-	private static func _readKeychain() -> String? {
-		let query: [String: Any] = [
+	private static func _installId() -> String {
+		if let existing = _readKeychain(_installAccount) { return existing }
+		let fresh = UUID().uuidString
+		_writeKeychain(_installAccount, fresh)
+		return _readKeychain(_installAccount) ?? fresh
+	}
+
+	private static func _baseQuery(_ account: String) -> [String: Any] {
+		[
 			kSecClass as String: kSecClassGenericPassword,
 			kSecAttrService as String: _keychainService,
-			kSecAttrAccount as String: _keychainAccount,
-			kSecReturnData as String: true,
-			kSecMatchLimit as String: kSecMatchLimitOne,
+			kSecAttrAccount as String: account,
 		]
+	}
+
+	private static func _readKeychain(_ account: String) -> String? {
+		var query = _baseQuery(account)
+		query[kSecReturnData as String] = true
+		query[kSecMatchLimit as String] = kSecMatchLimitOne
 		var result: AnyObject?
 		guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
 			  let data = result as? Data,
@@ -185,14 +320,15 @@ final class OfuqLicense: ObservableObject {
 		return text
 	}
 
-	private static func _writeKeychain(_ value: String) {
-		let query: [String: Any] = [
-			kSecClass as String: kSecClassGenericPassword,
-			kSecAttrService as String: _keychainService,
-			kSecAttrAccount as String: _keychainAccount,
-			kSecValueData as String: Data(value.utf8),
-			kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
-		]
+	private static func _writeKeychain(_ account: String, _ value: String) {
+		_deleteKeychain(account)
+		var query = _baseQuery(account)
+		query[kSecValueData as String] = Data(value.utf8)
+		query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 		SecItemAdd(query as CFDictionary, nil)
+	}
+
+	private static func _deleteKeychain(_ account: String) {
+		SecItemDelete(_baseQuery(account) as CFDictionary)
 	}
 }
