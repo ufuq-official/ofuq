@@ -18,13 +18,16 @@ enum Ofuq {
 	/// The developer's personal Instagram.
 	static let developerInstagram = "https://www.instagram.com/wm3h"
 
-	/// The sources managed from GitHub: the `sources/` folder of the Ofuq repository. A GitHub Action
-	/// lists its JSON files and the links of `sources/links.txt` in this file (see sources/README.md).
-	static let remoteSourcesIndex = "https://raw.githubusercontent.com/ufuq-official/ofuq/main/sources/index.json"
+	/// Ofuq 2: the store's content comes from ofuq-store.com, and only with the session the app gets when
+	/// a valid activation code is entered (see OfuqLicense.swift). The server reads the lists from this
+	/// repository (`sources/`, `banners/`, `cards/`) and points the Ofuq catalog's downloads at itself.
+	/// Without a session these are empty and nothing is loaded.
+	static var remoteSourcesIndex: String { OfuqLicense.feedURL("sources") }
+	/// The pictures at the top of the Today tab (`banners/` folder, see banners/README.md).
+	static var bannersIndex: String { OfuqLicense.feedURL("banners") }
+	/// The large pictures between the apps of the Today tab (`cards/` folder, see cards/README.md).
+	static var cardsIndex: String { OfuqLicense.feedURL("cards") }
 
-	/// The pictures at the top of the Today tab: the `banners/` folder of the Ofuq repository, listed by
-	/// a GitHub Action in this file (see banners/README.md).
-	static let bannersIndex = "https://raw.githubusercontent.com/ufuq-official/ofuq/main/banners/index.json"
-	/// The large pictures between the apps of the Today tab: the `cards/` folder (see cards/README.md).
-	static let cardsIndex = "https://raw.githubusercontent.com/ufuq-official/ofuq/main/cards/index.json"
+	/// The site that checks activation codes and serves the store.
+	static let api = "https://ofuq-store.com/api/app"
 }

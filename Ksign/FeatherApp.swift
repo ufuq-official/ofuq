@@ -20,10 +20,12 @@ struct FeatherApp: App {
 	@StateObject var accentColorManager = AccentColorManager.shared
     @StateObject var extractManager = ExtractManager.shared
 	@StateObject var logsManager = LogsManager.shared
+	@StateObject var license = OfuqLicense.shared
 	let storage = Storage.shared
 
 	var body: some Scene {
 		WindowGroup {
+			ZStack {
 			VStack {
                 ExtractHeaderView(extractManager: extractManager)
                     .transition(.move(edge: .top).combined(with: .opacity))
@@ -43,6 +45,18 @@ struct FeatherApp: App {
 				accentColorManager.updateGlobalTintColor()
 				if logsManager.isCapturing { logsManager.startCapture() }
 					_applyInterfaceStyle()
+			}
+
+				// Ofuq 2: activation code first, then the app only while the site allows this device (OfuqLicense).
+				if license.state != .allowed {
+					OfuqLockView(license: license)
+						.transition(.opacity)
+						.zIndex(1)
+				}
+			}
+			.onAppear { license.check(force: true) }
+			.onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+				license.check()
 			}
 		}
 	}

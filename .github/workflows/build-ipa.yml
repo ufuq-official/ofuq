@@ -1,6 +1,6 @@
 name: Build IPA
 
-# Builds an unsigned IPA on a GitHub-hosted Mac and attaches it to the run as a downloadable artifact.
+# Builds an unsigned IPA on a GitHub-hosted Mac and attaches it to the run inside a password-protected 7z.
 # Run it from the "Actions" tab ("Run workflow"), or just push to main.
 on:
   workflow_dispatch:
@@ -262,10 +262,35 @@ jobs:
             done
           fi
 
-      - name: Upload IPA
+      # This repository is public: anyone with a GitHub account can download a run's artifacts. An
+      # unsigned IPA there was taken and re-signed with someone else's certificate. So the IPA is only
+      # attached inside a password-protected 7z (AES-256, file names hidden too), with the password kept
+      # in the repository secret IPA_ARCHIVE_PASSWORD (Settings > Secrets and variables > Actions).
+      # Without that secret the IPA is built but not attached at all. Open the 7z with 7-Zip on Windows.
+      - name: Protect IPA with a password
+        id: protect
+        shell: bash
+        env:
+          IPA_ARCHIVE_PASSWORD: ${{ secrets.IPA_ARCHIVE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${IPA_ARCHIVE_PASSWORD:-}" ]; then
+            echo "::warning::IPA_ARCHIVE_PASSWORD is not set: the IPA was built but is not attached (the repository is public)."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! command -v 7zz >/dev/null 2>&1; then
+            brew install sevenzip >/dev/null
+          fi
+          rm -f Ofuq-ipa.7z
+          7zz a -t7z -mhe=on -p"$IPA_ARCHIVE_PASSWORD" Ofuq-ipa.7z packages/*.ipa >/dev/null
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Upload protected IPA
+        if: steps.protect.outputs.ready == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: unsigned-ipa
-          path: packages/*.ipa
+          name: ofuq-ipa-protected
+          path: Ofuq-ipa.7z
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 3

@@ -1,6 +1,3 @@
 {
-  "sources": [
-    "https://raw.githubusercontent.com/ufuq-official/ipa/main/repo.json",
-    "https://ipastore.pages.dev/private/jom.json"
-  ]
+  "sources": []
 }
