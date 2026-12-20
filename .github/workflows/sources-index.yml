@@ -28,18 +28,25 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # index-v2.json is the copy Ofuq 2 gets through ofuq-store.com (with a valid activation code).
+      # index.json is what older versions read straight from GitHub: it can be emptied to stop them
+      # without touching Ofuq 2.
       - name: Build the list
-        run: python3 .github/scripts/build_sources_index.py
+        run: |
+          python3 .github/scripts/build_sources_index.py
+          cp sources/index.json sources/index-v2.json
 
       - name: Save the list
         run: |
-          if git diff --quiet -- sources/index.json && git ls-files --error-unmatch sources/index.json >/dev/null 2>&1; then
+          if git diff --quiet -- sources/index.json sources/index-v2.json \
+             && git ls-files --error-unmatch sources/index.json >/dev/null 2>&1 \
+             && git ls-files --error-unmatch sources/index-v2.json >/dev/null 2>&1; then
             echo "The list did not change."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add sources/index.json
+          git add sources/index.json sources/index-v2.json
           git commit -m "Update sources/index.json"
           # Someone may have pushed meanwhile.
           git pull --rebase --autostash

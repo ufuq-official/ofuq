@@ -43,7 +43,7 @@ def read_links():
 def read_files():
     links = []
     for path in sorted(SOURCES.glob("*.json"), key=lambda p: p.name.lower()):
-        if path.name == INDEX.name:
+        if path.name in (INDEX.name, "index-v2.json"):
             continue
         try:
             data = json.loads(path.read_text(encoding="utf-8-sig"))

@@ -34,10 +34,13 @@ jobs:
         run: |
           python3 .github/scripts/build_banners_index.py banners
           python3 .github/scripts/build_banners_index.py cards
+          # Ofuq 2 reads the -v2 copies through ofuq-store.com; index.json is what older versions read.
+          cp banners/index.json banners/index-v2.json
+          cp cards/index.json cards/index-v2.json
 
       - name: Save the lists
         run: |
-          git add banners/index.json cards/index.json
+          git add banners/index.json cards/index.json banners/index-v2.json cards/index-v2.json
           if git diff --cached --quiet; then
             echo "The lists did not change."
             exit 0
