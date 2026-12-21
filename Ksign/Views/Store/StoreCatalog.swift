@@ -494,6 +494,8 @@ enum StoreCollection: Hashable, Identifiable {
 	case topGames
 	case newest
 	case suggested
+	/// Ofuq: what subscribers downloaded most in the last 7 days (see StoreTopWeek).
+	case weekTop
 	case category(StoreCategory)
 
 	var id: String {
@@ -502,6 +504,7 @@ enum StoreCollection: Hashable, Identifiable {
 		case .topGames:               return "topGames"
 		case .newest:                 return "newest"
 		case .suggested:              return "suggested"
+		case .weekTop:                return "weekTop"
 		case .category(let category): return "category.\(category.rawValue)"
 		}
 	}
@@ -519,6 +522,8 @@ enum StoreCollection: Hashable, Identifiable {
 			return .localized("Newest")
 		case .suggested:
 			return .localized("Suggested")
+		case .weekTop:
+			return .localized("Most Downloaded This Week")
 		case .category(let category):
 			return category.browseTitle
 		}
@@ -530,6 +535,7 @@ enum StoreCollection: Hashable, Identifiable {
 		case .topGames:               return "trophy.fill"
 		case .newest:                 return "sparkles"
 		case .suggested:              return "hand.thumbsup.fill"
+		case .weekTop:                return "flame.fill"
 		case .category(let category): return category.symbol
 		}
 	}
@@ -544,6 +550,8 @@ enum StoreCollection: Hashable, Identifiable {
 			return [Color(red: 0.36, green: 0.80, blue: 0.95), Color(red: 0.16, green: 0.42, blue: 0.85)]
 		case .suggested:
 			return [Color(red: 0.95, green: 0.45, blue: 0.55), Color(red: 0.60, green: 0.18, blue: 0.45)]
+		case .weekTop:
+			return [Color(red: 1.00, green: 0.58, blue: 0.24), Color(red: 0.86, green: 0.22, blue: 0.16)]
 		case .category(let category):
 			return category.colors
 		}
@@ -625,6 +633,7 @@ final class StoreCatalog: ObservableObject {
 		case .topGames:               return topGames
 		case .newest:                 return apps
 		case .suggested:              return suggestions
+		case .weekTop:                return StoreTopWeek.shared.items
 		case .category(let category): return browseByCategory[category] ?? []
 		}
 	}

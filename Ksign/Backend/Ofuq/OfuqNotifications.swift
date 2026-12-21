@@ -3,8 +3,9 @@
 //  Ofuq
 //
 //  Local notifications of Ofuq: an app ready to install after its download finished in the background,
-//  new versions of installed and favorite apps, the end of the subscription and of the certificate.
-//  Nothing leaves the iPhone: they are scheduled on the device, never sent by a server.
+//  new versions of installed and favorite apps, the end of the subscription and of the certificate,
+//  and new messages from the owner (fetched with the signed license answer).
+//  Nothing leaves the iPhone: they are scheduled on the device, never pushed by a server.
 //
 //  Permission is asked once, the first time it is useful (the first install from the store). After a
 //  "Don't Allow" nothing is asked again; Settings > Notifications still turns them on.
@@ -19,6 +20,7 @@ enum OfuqNotifications {
 	enum Action: String {
 		case updates
 		case account
+		case messages
 	}
 
 	private static let _center = UNUserNotificationCenter.current()
@@ -99,6 +101,8 @@ enum OfuqNotifications {
 				case .updates:
 					// The window opens once the store is on screen (and the license allows it).
 					OfuqUpdates.shared.isPresentingWindow = true
+				case .messages:
+					OfuqMessages.shared.isPresentingInbox = true
 				case .account, .none:
 					break
 				}

@@ -112,8 +112,8 @@ struct AboutNyaView: View {
 		UIAlertController.showAlertWithOk(
 			title: String.localized("What's new in Ofuq %@", arguments: Bundle.main.version),
 			message: Bundle.main.preferredLocalizations.first?.hasPrefix("ar") == true
-				? "تفعيل بكود الوصل، ونافذة التحديثات عند الفتح، وتنزيل أسرع يستمر في الخلفية مع الجزيرة الديناميكية، و«مصادري» من قائمة الحساب، واستيراد الشهادة بخطوة واحدة، واسترجاع صور التطبيقات المفقودة."
-				: "Activation with your receipt code, an updates window at launch, faster downloads that continue in the background with the Dynamic Island, My Sources in the account menu, one-step certificate import and recovered app icons.",
+				? "تفعيل بكود الوصل، ونافذة التحديثات عند الفتح، وتنزيل أسرع يستمر في الخلفية مع الجزيرة الديناميكية، و«مصادري» من قائمة الحساب، واستيراد الشهادة بخطوة واحدة، واسترجاع صور التطبيقات المفقودة. وصار تقدر تطلب تطبيق ما لقيته، وتوصلك رسائل الإدارة داخل أفق، وتنقل كودك لجهاز جديد بنفسك، وتشوف الأكثر تنزيلاً هذا الأسبوع، وتقفل أفق بـ Face ID."
+				: "Activation with your receipt code, an updates window at launch, faster downloads that continue in the background with the Dynamic Island, My Sources in the account menu, one-step certificate import and recovered app icons. You can also request an app, read messages from Ofuq, move your code to a new iPhone, see this week's most downloaded apps and lock Ofuq with Face ID.",
 			isCancel: true,
 			thankYou: true
 		)

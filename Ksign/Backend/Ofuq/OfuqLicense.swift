@@ -20,6 +20,11 @@
 //  Offline: an activated device keeps working for a few days since the last successful check, then
 //  needs the internet once to check again.
 //
+//  Every answer is signed by the site (see OfuqSignature) and carries the random nonce of its request: an
+//  answer that isn't, or was changed on the way, counts as no answer. The signed answer also brings the
+//  owner's messages (OfuqMessages), and tells a new device it can take over a code that is on another device
+//  ("transfer", once every 30 days: the old device then locks and says the subscription moved).
+//
 
 import Foundation
 import UIKit
@@ -47,12 +52,17 @@ final class OfuqLicense: ObservableObject {
 	/// The customer's name and the end of the subscription, from the receipt.
 	@Published private(set) var customerName = ""
 	@Published private(set) var expires: Date?
+	/// The code typed is on another device and can be moved here (see `activate(code:transfer:)`).
+	@Published private(set) var canTransfer = false
+	/// The subscription was moved to another device: said on the activation screen of this one.
+	@Published private(set) var movedNotice: String?
 
 	private static let _lastOkKey = "ofuq.license.lastOk"
 	private static let _lockedKey = "ofuq.license.locked"
 	private static let _contactKey = "ofuq.license.contact"
 	private static let _nameKey = "ofuq.license.name"
 	private static let _expiresKey = "ofuq.license.expires"
+	private static let _movedKey = "ofuq.license.moved"
 	private static let _keychainService = "ofuq.license"
 	private static let _installAccount = "installId"
 	private static let _sessionAccount = "session"
@@ -61,6 +71,8 @@ final class OfuqLicense: ObservableObject {
 	/// How long an activated device works without reaching the site.
 	private static let _offlineGrace: TimeInterval = 3 * 24 * 3600
 	private static let _offlineMessage = "أفق يحتاج اتصال بالإنترنت حتى يتحقق من اشتراكك. اتصل بالإنترنت واضغط \"تحقق مرة ثانية\"."
+	/// An answer came, but not signed by ofuq-store.com (something on the network changed it).
+	private static let _refusedMessage = "وصل رد مو من سيرفر أفق، فما انقبل. إذا تستعمل VPN أو بروكسي أو برنامج يعدّل الاتصال، طفّيه وحاول مرة ثانية."
 
 	private var _lastCheck: Date?
 
@@ -70,6 +82,7 @@ final class OfuqLicense: ObservableObject {
 		customerName = defaults.string(forKey: Self._nameKey) ?? ""
 		let expiresMs = defaults.double(forKey: Self._expiresKey)
 		expires = expiresMs > 0 ? Date(timeIntervalSince1970: expiresMs / 1000) : nil
+		movedNotice = defaults.string(forKey: Self._movedKey)
 
 		if let locked = defaults.string(forKey: Self._lockedKey) {
 			state = .locked(locked)
@@ -93,6 +106,11 @@ final class OfuqLicense: ObservableObject {
 
 	/// A short code for this install, shown on the lock screen so a subscriber can send it to the owner.
 	var installId: String { Self._installId() }
+
+	/// This device's session, for the site's other requests (asking for an app).
+	static func currentSession() -> String? {
+		_session()
+	}
 
 	// MARK: - Subscription
 
@@ -133,36 +151,57 @@ final class OfuqLicense: ObservableObject {
 
 	// MARK: - Checking
 
-	/// Asks the site whether this device may use Ofuq.
-	func check(force: Bool = false) {
+	/// Asks the site whether this device may use Ofuq. `completion` runs on the main queue once it is known
+	/// (or nothing was asked).
+	func check(force: Bool = false, completion: (() -> Void)? = nil) {
 		DispatchQueue.main.async {
-			guard !self.isBusy else { return }
-			if !force, let last = self._lastCheck, Date().timeIntervalSince(last) < Self._minInterval { return }
+			guard !self.isBusy else {
+				completion?()
+				return
+			}
+			if !force, let last = self._lastCheck, Date().timeIntervalSince(last) < Self._minInterval {
+				completion?()
+				return
+			}
 			guard let session = Self._session() else {
 				if case .locked = self.state {} else { self.state = .needsActivation }
+				completion?()
 				return
 			}
 			self._lastCheck = Date()
 			var payload = Self._payload()
 			payload["session"] = session
-			self._post("check", payload) { json in
-				self._handle(json, newSession: nil)
+			self._post("check", payload) { json, refused in
+				self._handle(json, newSession: nil, refused: refused)
+				completion?()
 			}
 		}
 	}
 
-	/// Sends the code typed by the customer.
-	func activate(code: String) {
+	/// The background refresh: checks now and waits for the answer.
+	func checkNow() async {
+		await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+			check(force: true) { continuation.resume() }
+		}
+	}
+
+	/// Sends the code typed by the customer. With `transfer`, a code that is on another device moves here
+	/// (the site allows it once every 30 days).
+	func activate(code: String, transfer: Bool = false) {
 		let typed = code.trimmingCharacters(in: .whitespacesAndNewlines)
 		guard !typed.isEmpty else { return }
 		DispatchQueue.main.async {
 			guard !self.isBusy else { return }
 			self.activationError = nil
+			self.canTransfer = false
 			var payload = Self._payload()
 			payload["code"] = typed
-			self._post("activate", payload) { json in
+			if transfer { payload["transfer"] = true }
+			self._post("activate", payload) { json, refused in
 				guard let json else {
-					self.activationError = "ما قدرنا نوصل للسيرفر. تأكد من الإنترنت وحاول مرة ثانية."
+					self.activationError = refused
+						? Self._refusedMessage
+						: "ما قدرنا نوصل للسيرفر. تأكد من الإنترنت وحاول مرة ثانية."
 					return
 				}
 				let status = json["status"] as? String
@@ -171,18 +210,26 @@ final class OfuqLicense: ObservableObject {
 				} else if status == "blocked" {
 					self._handle(json, newSession: nil)
 				} else {
+					self.canTransfer = status == "in_use" && json["canTransfer"] as? Bool == true
 					self.activationError = json["message"] as? String ?? "الكود غير صحيح."
 				}
 			}
 		}
 	}
 
-	private func _post(_ path: String, _ payload: [String: Any], done: @escaping ([String: Any]?) -> Void) {
+	/// `done(answer, refused)`: the signed answer, or nil with `refused` when an answer came that the site
+	/// didn't sign (or that answers another request).
+	private func _post(_ path: String, _ payload: [String: Any], done: @escaping ([String: Any]?, Bool) -> Void) {
+		let nonce = OfuqSignature.nonce()
+		let installId = Self._installId()
+		var payload = payload
+		payload["nonce"] = nonce
+		payload["installId"] = installId
 		guard
 			let url = URL(string: "\(Ofuq.api)/\(path)"),
 			let body = try? JSONSerialization.data(withJSONObject: payload)
 		else {
-			done(nil)
+			done(nil, false)
 			return
 		}
 		isBusy = true
@@ -194,18 +241,21 @@ final class OfuqLicense: ObservableObject {
 
 		URLSession.shared.dataTask(with: request) { data, response, _ in
 			var json: [String: Any]?
+			var refused = false
 			if (response as? HTTPURLResponse)?.statusCode == 200, let data {
-				json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+				// Only the signed copy counts (see OfuqSignature).
+				json = OfuqSignature.answer(data, nonce: nonce, installId: installId)
+				refused = json == nil
 			}
 			DispatchQueue.main.async {
 				self.isBusy = false
-				done(json)
+				done(json, refused)
 			}
 		}.resume()
 	}
 
-	/// Main queue only.
-	private func _handle(_ json: [String: Any]?, newSession: String?) {
+	/// Main queue only. `refused`: an answer came that the site didn't sign.
+	private func _handle(_ json: [String: Any]?, newSession: String?, refused: Bool = false) {
 		let defaults = UserDefaults.standard
 		if let contact = json?["contact"] as? String, URL(string: contact)?.scheme == "https" {
 			defaults.set(contact, forKey: Self._contactKey)
@@ -213,9 +263,10 @@ final class OfuqLicense: ObservableObject {
 		}
 
 		guard let json, let status = json["status"] as? String else {
-			// No answer (no internet, site down): nothing changes while the grace period lasts.
+			// No answer (no internet, site down, or an answer the site didn't sign): nothing changes while
+			// the grace period lasts.
 			if state == .checking || (state == .allowed && !Self._withinGrace()) {
-				state = .locked(Self._offlineMessage)
+				state = .locked(refused ? Self._refusedMessage : Self._offlineMessage)
 			}
 			return
 		}
@@ -226,6 +277,10 @@ final class OfuqLicense: ObservableObject {
 			if let newSession { Self._writeKeychain(Self._sessionAccount, newSession) }
 			defaults.set(Date().timeIntervalSince1970, forKey: Self._lastOkKey)
 			defaults.removeObject(forKey: Self._lockedKey)
+			defaults.removeObject(forKey: Self._movedKey)
+			movedNotice = nil
+			canTransfer = false
+			OfuqMessages.shared.update(json["messages"])
 			if let name = json["name"] as? String {
 				customerName = name
 				defaults.set(name, forKey: Self._nameKey)
@@ -246,13 +301,21 @@ final class OfuqLicense: ObservableObject {
 				_reloadStore()
 			}
 		case "needs_activation":
-			// The code was cancelled or released: the old session is useless.
+			// The code was cancelled, released or moved to another device: the old session is useless.
 			Self._deleteKeychain(Self._sessionAccount)
 			defaults.removeObject(forKey: Self._lastOkKey)
 			defaults.removeObject(forKey: Self._lockedKey)
+			if json["moved"] as? Bool == true {
+				movedNotice = message
+				defaults.set(message, forKey: Self._movedKey)
+			}
 			state = .needsActivation
 		case "expired", "blocked":
 			defaults.removeObject(forKey: Self._lastOkKey)
+			if status == "expired" {
+				// The owner's messages to this receipt (a renewal offer) show on the lock screen.
+				OfuqMessages.shared.update(json["messages"])
+			}
 			if status == "blocked" {
 				// Stays locked offline until the site says otherwise.
 				defaults.set(message, forKey: Self._lockedKey)

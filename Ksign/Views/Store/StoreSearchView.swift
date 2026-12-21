@@ -192,11 +192,23 @@ struct StoreSearchView: View {
 			if results.isEmpty, !isCurrent {
 				ProgressView()
 			} else if results.isEmpty {
-				StoreEmptyState(
-					symbol: "magnifyingglass",
-					title: .localized("No Results"),
-					message: .localized("Try another name.")
-				)
+				VStack(spacing: 16) {
+					StoreEmptyState(
+						symbol: "magnifyingglass",
+						title: .localized("No Results"),
+						message: .localized("Try another name.")
+					)
+					// Ofuq: ask the owner to add it (see OfuqRequests).
+					Button {
+						OfuqRequests.draftName = _trimmedQuery
+						_destination = .request
+					} label: {
+						Label(String.localized("Request This App"), systemImage: "plus.bubble")
+							.font(.headline)
+							.padding(.horizontal, 12)
+					}
+					.buttonStyle(.borderedProminent)
+				}
 			}
 		}
 	}

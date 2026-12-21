@@ -21,6 +21,8 @@ struct FeatherApp: App {
     @StateObject var extractManager = ExtractManager.shared
 	@StateObject var logsManager = LogsManager.shared
 	@StateObject var license = OfuqLicense.shared
+	/// Ofuq: the optional Face ID lock (Settings > App Features).
+	@StateObject private var appLock = OfuqAppLock.shared
 	let storage = Storage.shared
 	@StateObject private var versionGate = OfuqVersionGate()
 	@Environment(\.scenePhase) private var scenePhase
@@ -65,10 +67,21 @@ struct FeatherApp: App {
 						.transition(.opacity)
 						.zIndex(1)
 				}
+
+				// Ofuq: the Face ID lock, and a cover in the app switcher while it is on (OfuqAppLock).
+				if appLock.isLocked || (appLock.isEnabled && scenePhase != .active) {
+					OfuqAppLockView(lock: appLock)
+						.transition(.opacity)
+						.zIndex(2)
+				}
 			}
 			.task(id: scenePhase) {
 				guard scenePhase == .active else { return }
+				appLock.unlockAutomatically()
 				await versionGate.monitor()
+			}
+			.onChange(of: scenePhase) { phase in
+				if phase == .background { appLock.lockIfEnabled() }
 			}
 			// A link or a file opened from outside waits until the app is open: not behind the update
 			// screen or the activation screen.

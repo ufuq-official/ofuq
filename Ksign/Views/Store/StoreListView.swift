@@ -320,6 +320,8 @@ struct StoreCollectionView: View {
 	let collection: StoreCollection
 
 	@ObservedObject private var _catalog = StoreCatalog.shared
+	/// "Most Downloaded This Week" changes apart from the catalog.
+	@ObservedObject private var _weekTop = StoreTopWeek.shared
 
 	var body: some View {
 		let items = _catalog.items(for: collection)

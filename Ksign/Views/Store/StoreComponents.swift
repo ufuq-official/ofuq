@@ -506,6 +506,8 @@ enum StoreDestination: String, Identifiable, CaseIterable {
 	case settings
 	/// Personal sources are managed from the account menu.
 	case sources
+	/// Ofuq: ask the owner for an app that isn't in the store (see OfuqRequests).
+	case request
 
 	var id: String { rawValue }
 
@@ -515,6 +517,7 @@ enum StoreDestination: String, Identifiable, CaseIterable {
 	var tab: TabEnum {
 		switch self {
 		case .account:      return .settings
+		case .request:      return .settings
 		case .favorites:    return .library
 		case .library:      return .library
 		case .sources:      return .sources
@@ -532,6 +535,7 @@ struct StoreAccountButton: View {
 	@ObservedObject private var _license = OfuqLicense.shared
 	@ObservedObject private var _health = OfuqCertificateHealth.shared
 	@ObservedObject private var _favorites = OfuqFavorites.shared
+	@ObservedObject private var _messages = OfuqMessages.shared
 
 	var body: some View {
 		Menu {
@@ -550,6 +554,18 @@ struct StoreAccountButton: View {
 					destination = .favorites
 				} label: {
 					Label(_favoritesTitle, systemImage: "heart")
+				}
+			}
+			Section {
+				Button {
+					_messages.isPresentingInbox = true
+				} label: {
+					Label(_messagesTitle, systemImage: _messages.unseen.isEmpty ? "envelope" : "envelope.badge")
+				}
+				Button {
+					destination = .request
+				} label: {
+					Label(String.localized("Request an App"), systemImage: "plus.bubble")
 				}
 			}
 			Section {
@@ -583,9 +599,18 @@ struct StoreAccountButton: View {
 		}
 	}
 
-	/// Updates, plus one when the subscription or a certificate needs attention.
+	/// Updates and unread messages, plus one when the subscription or a certificate needs attention.
 	private var _badgeCount: Int {
-		_updates.available.count + (_health.needsAttention || _license.endsSoon ? 1 : 0)
+		_updates.available.count
+			+ _messages.unseen.count
+			+ (_health.needsAttention || _license.endsSoon ? 1 : 0)
+	}
+
+	private var _messagesTitle: String {
+		let count = _messages.unseen.count
+		return count == 0
+			? .localized("Messages")
+			: .localized("Messages (%@ New)", arguments: String(count))
 	}
 
 	private var _accountTitle: String {
@@ -621,6 +646,8 @@ extension View {
 					StoreAccountView()
 				} else if item == .favorites {
 					StoreFavoritesView()
+				} else if item == .request {
+					StoreRequestView()
 				} else {
 					TabEnum.view(for: item.tab)
 				}

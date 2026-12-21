@@ -3,8 +3,9 @@
 //  Ofuq
 //
 //  While Ofuq is closed, iOS wakes it from time to time (Background App Refresh, every few hours at most,
-//  when iOS decides). It reads the sources again and sends a notification for new versions of installed
-//  apps and of favorites. Each new version is announced once.
+//  when iOS decides). It checks the subscription (which brings the owner's messages), reads the sources
+//  again and sends a notification for new messages and for new versions of installed apps and of favorites.
+//  Each one is announced once.
 //
 
 import Foundation
@@ -60,6 +61,10 @@ enum OfuqBackgroundRefresh {
 
 		let completion = _Completion(task)
 		let work = Task { @MainActor in
+			// The signed check also brings the messages from the owner (see OfuqMessages).
+			await OfuqLicense.shared.checkNow()
+			guard !Task.isCancelled else { return }
+			OfuqMessages.shared.notifyNew()
 			guard OfuqLicense.shared.state == .allowed else {
 				completion.complete(true)
 				return

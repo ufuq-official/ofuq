@@ -77,12 +77,13 @@ enum StoreTab: String, Hashable, CaseIterable {
 
 // MARK: - Root
 /// Loads the sources once for every tab, and shows the install sheet of a one tap install,
-/// and the updates window (see OfuqUpdates).
+/// the updates window (see OfuqUpdates) and the messages from the owner (see OfuqMessages).
 struct StoreRootModifier: ViewModifier {
 	let sources: FetchedResults<AltSource>
 
 	@ObservedObject private var _installer = StoreInstaller.shared
 	@ObservedObject private var _updates = OfuqUpdates.shared
+	@ObservedObject private var _messages = OfuqMessages.shared
 
 	func body(content: Content) -> some View {
 		content
@@ -100,6 +101,14 @@ struct StoreRootModifier: ViewModifier {
 					.sheet(isPresented: $_updates.isPresentingWindow) {
 						StoreUpdatesSheet()
 							.presentationDetents([.large])
+							.presentationDragIndicator(.visible)
+					}
+			}
+			// Messages from the owner (see OfuqMessages).
+			.background {
+				Color.clear
+					.sheet(isPresented: $_messages.isPresentingInbox) {
+						OfuqMessagesView()
 							.presentationDragIndicator(.visible)
 					}
 			}

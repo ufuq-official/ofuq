@@ -130,6 +130,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSFaceIDUsageDescription</key>
+	<string>أفق يستعمل Face ID حتى ينفتح، إذا شغّلت قفل أفق من الإعدادات.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>

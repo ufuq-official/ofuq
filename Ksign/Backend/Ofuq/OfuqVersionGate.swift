@@ -2,9 +2,9 @@
 //  OfuqVersionGate.swift
 //  Ofuq
 //
-//  The lowest Ofuq release that may open (from Ofuq 1.8). ofuq-store.com serves the policy; the admin
-//  raises it from the receipts page once a new release is with the subscribers. Below it, the app only
-//  shows the update screen. Saved: a lost connection keeps the last requirement.
+//  The lowest Ofuq release that may open (from Ofuq 1.8). ofuq-store.com serves the policy, signed (see
+//  OfuqSignature); the admin raises it from the receipts page once a new release is with the subscribers.
+//  Below it, the app only shows the update screen. Saved: a lost connection keeps the last requirement.
 //
 
 import SwiftUI
@@ -40,7 +40,9 @@ private enum OfuqPolicyRequest {
             guard data.count < OfuqUpdatePolicy.maxBytes else { return nil }
             data.append(byte)
         }
-        return data
+        // Only the copy the site signed (see OfuqSignature): a proxy can't lower the minimum to keep an old
+        // copy going, and an older signed policy has a lower revision, which `effective` ignores.
+        return OfuqSignature.signedData(of: data)
     }
 }
 

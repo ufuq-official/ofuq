@@ -12,6 +12,8 @@ struct StoreTodayView: View {
 	@ObservedObject private var _catalog = StoreCatalog.shared
 	/// Ofuq: large pictures between the apps, managed from GitHub (cards/ folder).
 	@ObservedObject private var _cards = StoreBanners.cards
+	/// Ofuq: what subscribers downloaded most this week (counted by ofuq-store.com).
+	@ObservedObject private var _weekTop = StoreTopWeek.shared
 	@State private var _destination: StoreDestination?
 
 	@FetchRequest(
@@ -32,6 +34,8 @@ struct StoreTodayView: View {
 					_header
 					// Ofuq: apps with a newer version, hidden when everything is up to date.
 					StoreUpdatesBanner()
+					// Ofuq: unread messages from the owner, hidden when there are none.
+					StoreMessagesBanner()
 					// Ofuq: pictures managed from GitHub (banners/ folder), hidden when there are none.
 					StoreBannerCarousel()
 					_content
@@ -44,14 +48,18 @@ struct StoreTodayView: View {
 			.refreshable {
 				async let banners: Void = StoreBanners.shared.refresh(force: true)
 				async let cards: Void = StoreBanners.cards.refresh(force: true)
+				async let weekTop: Void = StoreTopWeek.shared.refresh(force: true)
 				await _catalog.refresh(_sources)
 				await banners
 				await cards
+				await weekTop
 			}
 			.task {
 				async let banners: Void = StoreBanners.shared.refresh()
+				async let weekTop: Void = StoreTopWeek.shared.refresh()
 				await StoreBanners.cards.refresh()
 				await banners
+				await weekTop
 			}
 			.toolbar(.hidden, for: .navigationBar)
 			.navigationDestination(for: StoreApp.self) { item in
@@ -113,6 +121,16 @@ struct StoreTodayView: View {
 				StoreFeatureCard(item: game, height: 310, editorialTitle: .localized("Game of the Week"))
 			}
 			.buttonStyle(StoreCardButtonStyle())
+		}
+
+		// Ofuq: real downloads of the last 7 days, shown once there are enough to rank.
+		if _weekTop.items.count >= 3 {
+			_listCard(
+				caption: .localized("What Ofuq subscribers download"),
+				title: StoreCollection.weekTop.title,
+				collection: .weekTop,
+				items: Array(_weekTop.items.prefix(5))
+			)
 		}
 
 		if stories.isEmpty {
