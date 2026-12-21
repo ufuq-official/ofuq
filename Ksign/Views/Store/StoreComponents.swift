@@ -89,10 +89,7 @@ struct StoreInstallButton: View {
 
 		Group {
 			if let download {
-				StoreDownloadRing(download: download, style: style)
-					.onTapGesture {
-						_downloads.cancelDownload(download)
-					}
+				StoreDownloadControl(download: download, style: style)
 			} else if phase == .signing {
 				Group {
 					if style == .glass {
@@ -154,10 +151,81 @@ struct StoreInstallButton: View {
 	}
 }
 
+// MARK: - Download control
+/// The ring of a download: a tap pauses or continues it (a big download keeps what it has), a long press
+/// also offers to cancel it.
+struct StoreDownloadControl: View {
+	@ObservedObject var download: Download
+	var style: StoreInstallButton.Style = .standard
+
+	var body: some View {
+		StoreDownloadRing(download: download, style: style)
+			.onTapGesture {
+				UIImpactFeedbackGenerator(style: .light).impactOccurred()
+				_toggle()
+			}
+			.contextMenu {
+				if _isStopped {
+					Button {
+						DownloadManager.shared.resumeDownload(download)
+					} label: {
+						Label(String.localized("Resume Download"), systemImage: "play.fill")
+					}
+				} else if download.state != .verifying {
+					Button {
+						DownloadManager.shared.pauseDownload(download)
+					} label: {
+						Label(String.localized("Pause Download"), systemImage: "pause.fill")
+					}
+				}
+				Button(role: .destructive) {
+					DownloadManager.shared.cancelDownload(download)
+				} label: {
+					Label(String.localized("Cancel Download"), systemImage: "xmark")
+				}
+			}
+			.accessibilityLabel(Text(download.progressText))
+			.accessibilityHint(Text(_isStopped ? String.localized("Resume Download") : String.localized("Pause Download")))
+	}
+
+	private var _isStopped: Bool {
+		switch download.state {
+		case .paused, .waitingForNetwork, .waitingForWiFi:
+			return true
+		default:
+			return false
+		}
+	}
+
+	private func _toggle() {
+		switch download.state {
+		case .paused, .waitingForNetwork, .waitingForWiFi:
+			DownloadManager.shared.resumeDownload(download)
+		case .active, .queued, .background:
+			DownloadManager.shared.pauseDownload(download)
+		case .verifying:
+			break
+		}
+	}
+}
+
 // MARK: - Download ring
 struct StoreDownloadRing: View {
 	@ObservedObject var download: Download
 	var style: StoreInstallButton.Style = .standard
+
+	private var _symbol: String {
+		if download.unpackageProgress > 0 { return "archivebox.fill" }
+		switch download.state {
+		case .active:            return "pause.fill"
+		case .queued:            return "clock"
+		case .paused:            return "play.fill"
+		case .waitingForNetwork: return "wifi.slash"
+		case .waitingForWiFi:    return "wifi"
+		case .background:        return "arrow.down"
+		case .verifying:         return "checkmark.shield.fill"
+		}
+	}
 
 	private var _tint: AnyShapeStyle {
 		if style == .glass {
@@ -177,7 +245,7 @@ struct StoreDownloadRing: View {
 				.trim(from: 0, to: progress)
 				.stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
 				.rotationEffect(.degrees(-90))
-			Image(systemName: download.unpackageProgress > 0 ? "archivebox.fill" : "stop.fill")
+			Image(systemName: _symbol)
 				.font(.system(size: 10, weight: .bold))
 				.foregroundStyle(tint)
 		}
@@ -427,6 +495,10 @@ struct StoreEmptyState: View {
 // MARK: - Account menu
 /// The screens that used to be tabs, now opened from the account button of the store.
 enum StoreDestination: String, Identifiable, CaseIterable {
+	/// Ofuq: the subscription and the health of the certificates (see StoreAccountView).
+	case account
+	/// Ofuq: the apps with a heart (see OfuqFavorites).
+	case favorites
 	case library
 	case downloads
 	case files
@@ -437,11 +509,13 @@ enum StoreDestination: String, Identifiable, CaseIterable {
 
 	var id: String { rawValue }
 
-	/// What the account menu lists.
+	/// What the account menu lists, under the subscription and the updates.
 	static let menuItems: [StoreDestination] = [.library, .downloads, .files, .certificates, .settings]
 
 	var tab: TabEnum {
 		switch self {
+		case .account:      return .settings
+		case .favorites:    return .library
 		case .library:      return .library
 		case .sources:      return .sources
 		case .downloads:    return .downloader
@@ -454,14 +528,37 @@ enum StoreDestination: String, Identifiable, CaseIterable {
 
 struct StoreAccountButton: View {
 	@Binding var destination: StoreDestination?
+	@ObservedObject private var _updates = OfuqUpdates.shared
+	@ObservedObject private var _license = OfuqLicense.shared
+	@ObservedObject private var _health = OfuqCertificateHealth.shared
+	@ObservedObject private var _favorites = OfuqFavorites.shared
 
 	var body: some View {
 		Menu {
-			ForEach(StoreDestination.menuItems) { item in
+			Section {
 				Button {
-					destination = item
+					destination = .account
 				} label: {
-					Label(item.tab.title, systemImage: item.tab.icon)
+					Label(_accountTitle, systemImage: _health.needsAttention ? "exclamationmark.triangle" : "person.crop.circle")
+				}
+				Button {
+					_updates.isPresentingWindow = true
+				} label: {
+					Label(_updatesTitle, systemImage: "arrow.down.app")
+				}
+				Button {
+					destination = .favorites
+				} label: {
+					Label(_favoritesTitle, systemImage: "heart")
+				}
+			}
+			Section {
+				ForEach(StoreDestination.menuItems) { item in
+					Button {
+						destination = item
+					} label: {
+						Label(item.tab.title, systemImage: item.tab.icon)
+					}
 				}
 			}
 		} label: {
@@ -469,8 +566,49 @@ struct StoreAccountButton: View {
 				.font(.system(size: 28))
 				.symbolRenderingMode(.hierarchical)
 				.foregroundStyle(.tint)
+				.overlay(alignment: .topTrailing) {
+					if _badgeCount > 0 {
+						Text(_badgeCount > 9 ? "9+" : "\(_badgeCount)")
+							.font(.system(size: 11, weight: .bold))
+							.foregroundStyle(.white)
+							.padding(.horizontal, 5)
+							.frame(minWidth: 18, minHeight: 18)
+							.background(Color.red, in: Capsule())
+							.offset(x: 6, y: -4)
+							.accessibilityHidden(true)
+					}
+				}
 				.accessibilityLabel(Text(String.localized("Account")))
+				.accessibilityValue(Text(_badgeCount > 0 ? _updatesTitle : ""))
 		}
+	}
+
+	/// Updates, plus one when the subscription or a certificate needs attention.
+	private var _badgeCount: Int {
+		_updates.available.count + (_health.needsAttention || _license.endsSoon ? 1 : 0)
+	}
+
+	private var _accountTitle: String {
+		if let days = _license.daysLeft {
+			return days <= 0
+				? .localized("Subscription Ended")
+				: .localized("Subscription: %@ Days Left", arguments: String(days))
+		}
+		return .localized("My Subscription")
+	}
+
+	private var _favoritesTitle: String {
+		let count = _favorites.newKeys.count
+		return count == 0
+			? .localized("Favorites")
+			: .localized("Favorites (%@ New)", arguments: String(count))
+	}
+
+	private var _updatesTitle: String {
+		let count = _updates.available.count
+		return count == 0
+			? .localized("Updates")
+			: .localized("Updates (%@)", arguments: String(count))
 	}
 }
 
@@ -478,9 +616,17 @@ extension View {
 	/// Presents the screen picked in the account menu.
 	func storeDestinationSheet(_ destination: Binding<StoreDestination?>) -> some View {
 		sheet(item: destination) { item in
-			TabEnum.view(for: item.tab)
-				.environment(\.managedObjectContext, Storage.shared.context)
-				.presentationDragIndicator(.visible)
+			Group {
+				if item == .account {
+					StoreAccountView()
+				} else if item == .favorites {
+					StoreFavoritesView()
+				} else {
+					TabEnum.view(for: item.tab)
+				}
+			}
+			.environment(\.managedObjectContext, Storage.shared.context)
+			.presentationDragIndicator(.visible)
 		}
 	}
 }

@@ -27,8 +27,10 @@ class BackgroundTaskManager: ObservableObject {
                 self.activeTasks[task.identifier] = task
                 
                 task.expirationHandler = {
-                    if let download = DownloadManager.shared.getDownload(by: downloadId) {
-                        DownloadManager.shared.cancelDownload(download)
+                    // Ofuq: iOS needs the time back. The download is not lost: iOS downloads the rest
+                    // itself (see BackgroundTransfer), and it can still be cancelled in Downloads.
+                    DispatchQueue.main.async {
+                        DownloadManager.shared.handOffToBackground(downloadId)
                     }
                     self.activeTasks.removeValue(forKey: task.identifier)
                 }
@@ -45,14 +47,15 @@ class BackgroundTaskManager: ObservableObject {
         }
     }
     
-    func updateProgress(for downloadId: String, progress: Double) {
+    /// Ofuq: `title` is the app's name (the request was made with the file name).
+    func updateProgress(for downloadId: String, progress: Double, title: String? = nil) {
         let taskIdentifier = "\(baseId).\(downloadId.md5)"
         
         guard let task = activeTasks[taskIdentifier] else { return }
         task.progress.totalUnitCount = 100
         task.progress.completedUnitCount = Int64(progress * 100)
         
-        task.updateTitle(task.title, subtitle: "\(Int(progress * 100))%")
+        task.updateTitle(title ?? task.title, subtitle: "\(Int(progress * 100))%")
         
         if task.progress.completedUnitCount == task.progress.totalUnitCount {
             stopTask(for: downloadId, success: true)

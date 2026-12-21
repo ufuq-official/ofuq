@@ -49,6 +49,11 @@ $(SCHEMES): deps
 	mv "$(APP)/$@.app" "$(STAGE)/Payload/$@.app"
 
 	chmod -R 0755 "$(STAGE)/Payload/$@.app"
+	# The Live Activity extension (PlugIns/OfuqLiveActivity.appex) is signed first: codesign refuses
+	# an app with unsigned code inside. The signing app re-signs both with the user's certificate.
+	if [ -d "$(STAGE)/Payload/$@.app/PlugIns" ]; then \
+		find "$(STAGE)/Payload/$@.app/PlugIns" -maxdepth 1 -name "*.appex" -exec codesign --force --sign - --timestamp=none {} \; ; \
+	fi
 	codesign --force --sign - --timestamp=none "$(STAGE)/Payload/$@.app"
 
 	cp deps/* "$(STAGE)/Payload/$@.app/" || true

@@ -162,55 +162,60 @@ struct DownloadItemRow: View {
 
 struct AppStoreDownloadItemRow: View {
     @ObservedObject var download: Download
-//    let app: ASRepository.App
-    
+
     var body: some View {
         HStack(spacing: 12) {
             if #available(iOS 17.0, *) {
-                Image(systemName: download.unpackageProgress > 0 ? "doc.zipper" : "arrow.down.document")
+                Image(systemName: _icon)
                     .font(.title2)
                     .foregroundColor(.accentColor)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
-                    .symbolEffect(.pulse)
+                    .symbolEffect(.pulse, isActive: download.state == .active)
             } else {
-                Image(systemName: download.unpackageProgress > 0 ? "doc.zipper" : "arrow.down.document")
+                Image(systemName: _icon)
                     .font(.title2)
                     .foregroundColor(.accentColor)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
             }
-            
+
             VStack(alignment: .leading, spacing: 4) {
-                Text(download.fileName)
+                // Ofuq: the app's name when the store gave it.
+                Text(download.title)
                     .font(.body)
                     .lineLimit(1)
-                
+
                 Text(download.progressText)
                     .font(.caption)
                     .foregroundColor(.secondary)
+                    .lineLimit(1)
             }
-            
-            Spacer()
-            ZStack {
-                Circle()
-                    .trim(from: 0, to: download.overallProgress)
-                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 2.3, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: 31, height: 31)
-                    .animation(.smooth, value:  download.overallProgress)
 
-                Image(systemName: download.overallProgress >= 0.75 ? "archivebox" : "square.fill")
-                    .foregroundStyle(.tint)
-                    .font(.footnote).bold()
-                }
-                .onTapGesture {
-                    if download.overallProgress <= 0.75 {
-                        DownloadManager.shared.cancelDownload(download)
-                    }
-                }
+            Spacer()
+
+            // Ofuq: a tap pauses or continues; a long press or a swipe cancels.
+            StoreDownloadControl(download: download)
         }
         .padding(.vertical, 6)
         .contentShape(Rectangle())
+        .swipeActions(edge: .trailing) {
+            Button(role: .destructive) {
+                DownloadManager.shared.cancelDownload(download)
+            } label: {
+                Label(String.localized("Cancel Download"), systemImage: "xmark")
+            }
+        }
+    }
+
+    private var _icon: String {
+        if download.unpackageProgress > 0 { return "doc.zipper" }
+        switch download.state {
+        case .paused:                              return "pause.circle"
+        case .queued:                              return "clock"
+        case .waitingForNetwork, .waitingForWiFi:  return "wifi.exclamationmark"
+        case .verifying:                           return "checkmark.shield"
+        case .active, .background:                 return "arrow.down.document"
+        }
     }
 }

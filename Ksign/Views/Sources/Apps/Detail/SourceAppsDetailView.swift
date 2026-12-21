@@ -122,8 +122,18 @@ struct SourceAppsDetailView: View {
 							_infoRow(title: .localized("Developer"), value: developer)
 						}
 						
-						if let size = app.size {
+						if let size = app.currentSize {
 							_infoRow(title: .localized("Size"), value: size.formattedByteCount)
+						}
+
+						// Ofuq: whether this iPhone's iOS can run the newest version.
+						if let minimum = app.currentMinOSVersion, minimum.majorVersion > 0 {
+							_infoRow(
+								title: .localized("Compatibility"),
+								value: Self._runsHere(minimum)
+									? String.localized("iOS %@ or later • Works on this iPhone", arguments: minimum.shortDescription)
+									: String.localized("Needs iOS %@ or later", arguments: minimum.shortDescription)
+							)
 						}
 						
                         if let category = app.category, !category.isEmpty {
@@ -286,11 +296,34 @@ extension SourceAppsDetailView {
 			pills.append(NBPillItem(title: version, icon: "tag", color: Color.accentColor))
 		}
 		
-		if let size = app.size {
+		if let size = app.currentSize {
 			pills.append(NBPillItem(title: size.formattedByteCount, icon: "archivebox", color: .secondary))
+		}
+
+		// Ofuq: an app that needs a newer iOS than this iPhone's would install and then not open.
+		if let minimum = app.currentMinOSVersion, minimum.majorVersion > 0 {
+			if Self._runsHere(minimum) {
+				pills.append(NBPillItem(title: .localized("Works on this iPhone"), icon: "checkmark.circle", color: .green))
+			} else {
+				pills.append(NBPillItem(
+					title: .localized("Needs iOS %@", arguments: minimum.shortDescription),
+					icon: "exclamationmark.triangle",
+					color: .orange
+				))
+			}
 		}
 		
 		return pills
+	}
+
+	/// Whether this iPhone's iOS is `minimum` or later.
+	static func _runsHere(_ minimum: OSVersion) -> Bool {
+		let running = ProcessInfo.processInfo.operatingSystemVersion
+		return minimum.isSatisfied(
+			byMajor: running.majorVersion,
+			minor: running.minorVersion,
+			patch: running.patchVersion
+		)
 	}
 	
 	@ViewBuilder

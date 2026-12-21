@@ -39,6 +39,9 @@ final class StoreInstaller: ObservableObject {
 	/// The signed app waiting for its install sheet, shown by the Library when one is on screen
 	/// (a sheet cannot open from the tabs while the Library sheet covers them).
 	@Published var libraryInstallTarget: AnyApp?
+	/// The signed app waiting for its install sheet, shown by the updates window when it is open
+	/// (a sheet cannot open from the tabs while the updates window covers them).
+	@Published var windowInstallTarget: AnyApp?
 	/// Apps being signed for an install; the Library lists them while it waits.
 	@Published private(set) var signingApps: [SigningApp] = []
 
@@ -52,6 +55,8 @@ final class StoreInstaller: ObservableObject {
 	private var _visibleLibraries = Set<UUID>()
 	/// An install waiting for the Library to open, see `_presentInstall`.
 	private var _waitingForLibrary: AnyApp?
+	/// The updates windows on screen, one token each.
+	private var _visibleUpdateWindows = Set<UUID>()
 
 	private struct Pending {
 		let bundleID: String?
@@ -59,11 +64,18 @@ final class StoreInstaller: ObservableObject {
 		/// selection in Settings changes while the app downloads.
 		let certificateUUID: String
 		let started: Date
+		/// The store app, remembered after the install so its updates can be offered (see OfuqUpdates).
+		var app: ASRepository.App? = nil
+		/// An update: the bundle ID of the app on the iPhone, so the new version replaces it.
+		var replacing: String? = nil
 	}
 
 	private var _pending: [String: Pending] = [:]
 	private var _claimedImports = Set<String>()
 	private var _cancellables = Set<AnyCancellable>()
+	/// Signed apps waiting for the install sheet of another app to close: one install sheet at a time,
+	/// so a second app finishing meanwhile never replaces the sheet that is installing the first one.
+	private var _readyQueue: [String] = []
 
 	private init() {
 		// Both notifications are posted on the main queue, and are handled right away so the
@@ -83,6 +95,23 @@ final class StoreInstaller: ObservableObject {
 				let message = error?.localizedDescription
 					?? String.localized("The downloaded file could not be opened.")
 				self._alert(title: .localized("Install"), message: message)
+			}
+			.store(in: &_cancellables)
+
+		// The next signed app gets its install sheet once the previous sheet closed.
+		$installTarget
+			.combineLatest($libraryInstallTarget, $windowInstallTarget)
+			.debounce(for: .milliseconds(900), scheduler: DispatchQueue.main)
+			.sink { [weak self] target, libraryTarget, windowTarget in
+				guard
+					let self,
+					target == nil, libraryTarget == nil, windowTarget == nil,
+					!self._readyQueue.isEmpty
+				else {
+					return
+				}
+				let next = self._readyQueue.removeFirst()
+				self._presentInstall(signedUUID: next)
 			}
 			.store(in: &_cancellables)
 
@@ -114,8 +143,9 @@ final class StoreInstaller: ObservableObject {
 		_pending[downloadID] != nil
 	}
 
-	/// Downloads, signs and installs `app`.
-	func install(_ app: ASRepository.App) {
+	/// Downloads, signs and installs `app`. With `replacing`, the new version is signed with the bundle ID of
+	/// the app already on the iPhone, so it replaces that app (an update, see OfuqUpdates).
+	func install(_ app: ASRepository.App, replacing installedID: String? = nil) {
 		let id = app.currentUniqueId
 		guard phases[id] == nil, DownloadManager.shared.getDownload(by: id) == nil else { return }
 
@@ -136,9 +166,35 @@ final class StoreInstaller: ObservableObject {
 		}
 
 		let bundleID = app.id
-		CertificateCheck.confirm(certificate) { [weak self] in
-			self?._startDownload(id: id, url: url, bundleID: bundleID, certificateUUID: certificateUUID)
+		let start: () -> Void = { [weak self] in
+			CertificateCheck.confirm(certificate) {
+				self?._startDownload(
+					id: id,
+					url: url,
+					bundleID: bundleID,
+					certificateUUID: certificateUUID,
+					app: app,
+					replacing: installedID
+				)
+			}
 		}
+
+		// An app for a newer iOS installs, then never opens: say so before downloading it.
+		if let minimum = app.currentMinOSVersion, minimum.majorVersion > 0, !SourceAppsDetailView._runsHere(minimum) {
+			UIAlertController.showAlert(
+				title: .localized("Needs a Newer iOS"),
+				message: .localized(
+					"%@ needs iOS %@ or later, and this iPhone has iOS %@. It may install but not open.",
+					arguments: app.currentName, minimum.shortDescription, UIDevice.current.systemVersion
+				),
+				actions: [
+					UIAlertAction(title: .localized("Cancel"), style: .cancel),
+					UIAlertAction(title: .localized("Install Anyway"), style: .default) { _ in start() }
+				]
+			)
+			return
+		}
+		start()
 	}
 
 	/// Only downloads `app` into the Library, like before.
@@ -296,6 +352,19 @@ final class StoreInstaller: ObservableObject {
 		_visibleLibraries.remove(token)
 	}
 
+	func updatesWindowDidAppear(_ token: UUID) {
+		_visibleUpdateWindows.insert(token)
+	}
+
+	func updatesWindowDidDisappear(_ token: UUID) {
+		_visibleUpdateWindows.remove(token)
+	}
+
+	/// Whether an install sheet is open, or an app is still being downloaded or signed.
+	var isInstalling: Bool {
+		installTarget != nil || libraryInstallTarget != nil || windowInstallTarget != nil || !phases.isEmpty
+	}
+
 	/// The Library had another sheet open, so the install sheet could not open: it closed that sheet,
 	/// and the install sheet is shown again once it is gone.
 	func retryLibraryInstall() {
@@ -328,14 +397,56 @@ final class StoreInstaller: ObservableObject {
 
 	// MARK: Steps
 
-	private func _startDownload(id: String, url: URL, bundleID: String?, certificateUUID: String) {
+	private func _startDownload(
+		id: String,
+		url: URL,
+		bundleID: String?,
+		certificateUUID: String,
+		app: ASRepository.App? = nil,
+		replacing: String? = nil
+	) {
 		// The app may have been started meanwhile (for example a second tap while the alert was shown).
 		guard phases[id] == nil, DownloadManager.shared.getDownload(by: id) == nil else { return }
 
 		UIImpactFeedbackGenerator(style: .light).impactOccurred()
-		_pending[id] = Pending(bundleID: bundleID, certificateUUID: certificateUUID, started: Date())
+		_pending[id] = Pending(
+			bundleID: bundleID,
+			certificateUUID: certificateUUID,
+			started: Date(),
+			app: app,
+			replacing: replacing
+		)
 		phases[id] = .downloading
-		_ = DownloadManager.shared.startDownload(from: url, id: id)
+		// The file is checked against the SHA-256 the store gives (see DownloadIntegrity), and the store can
+		// sign and install it even after Ofuq was closed meanwhile (see DownloadStore).
+		_ = DownloadManager.shared.startDownload(
+			from: url,
+			id: id,
+			displayName: app?.currentName,
+			expectedSize: app?.currentSize,
+			expectedSHA256: app?.currentSHA256,
+			storeInstall: SavedDownload.StoreInstall(
+				bundleID: bundleID,
+				certificateUUID: certificateUUID,
+				replacing: replacing
+			)
+		)
+		// Lets Ofuq say when an app downloaded in the background is ready (asked once).
+		OfuqNotifications.requestIfNeeded()
+	}
+
+	/// A store install whose download was running when Ofuq was closed: it is signed and installed once the
+	/// download ends (see DownloadManager.restorePausedDownloads). Main queue only.
+	func restorePending(id: String, store: SavedDownload.StoreInstall) {
+		guard _pending[id] == nil else { return }
+		_pending[id] = Pending(
+			bundleID: store.bundleID,
+			certificateUUID: store.certificateUUID,
+			started: Date(),
+			app: StoreCatalog.shared.apps.first(where: { $0.app.currentUniqueId == id })?.app,
+			replacing: store.replacing
+		)
+		phases[id] = .downloading
 	}
 
 	private func _didImport(_ id: String, attempt: Int = 0) {
@@ -358,12 +469,12 @@ final class StoreInstaller: ObservableObject {
 		if let uuid = imported.uuid {
 			_claimedImports.insert(uuid)
 		}
-		_sign(imported, id: id, certificateUUID: pending.certificateUUID)
+		_sign(imported, id: id, pending: pending)
 	}
 
-	private func _sign(_ imported: Imported, id: String, certificateUUID: String) {
+	private func _sign(_ imported: Imported, id: String, pending: Pending) {
 		// Signing is mandatory: without the confirmed certificate nothing is signed and nothing is installed.
-		guard let certificate = Self._certificate(uuid: certificateUUID) else {
+		guard let certificate = Self._certificate(uuid: pending.certificateUUID) else {
 			_finish(id)
 			_alert(
 				title: .localized("No Certificate"),
@@ -373,9 +484,13 @@ final class StoreInstaller: ObservableObject {
 		}
 
 		var finalOptions = Self.installOptions(for: imported, certificate: certificate)
-		// Never replace an app that is on the iPhone (the App Store copy included): the app's own bundle ID
-		// always gets the next free number; one chosen in the signing options is kept when free.
-		if
+		if let replacing = pending.replacing {
+			// An update: the same bundle ID as the app on the iPhone, so the new version replaces it.
+			finalOptions.appIdentifier = replacing
+			InstalledApps.reserve(replacing)
+		} else if
+			// Never replace an app that is on the iPhone (the App Store copy included): the app's own bundle ID
+			// always gets the next free number; one chosen in the signing options is kept when free.
 			InstalledApps.isEnabled,
 			let identifier = finalOptions.appIdentifier ?? imported.identifier
 		{
@@ -386,6 +501,11 @@ final class StoreInstaller: ObservableObject {
 			}
 		}
 		signingApps.append(SigningApp(id: id, name: imported.name ?? .localized("Unknown")))
+		// Restored after a relaunch before the catalog was loaded: look the app up now.
+		let storeApp = pending.app ?? StoreCatalog.shared.apps.first(where: { $0.app.currentUniqueId == id })?.app
+		if let app = storeApp, let installedID = finalOptions.appIdentifier ?? imported.identifier {
+			OfuqUpdates.shared.noteStoreInstall(installedID: installedID, app: app, certificate: certificate)
+		}
 
 		Self.signForInstall(imported, options: finalOptions, certificate: certificate) { [weak self] result in
 			guard let self else { return }
@@ -506,8 +626,18 @@ final class StoreInstaller: ObservableObject {
 			return
 		}
 
+		// Another install sheet is open: this one waits until it closes.
+		if installTarget != nil || libraryInstallTarget != nil || windowInstallTarget != nil {
+			if !_readyQueue.contains(signedUUID) {
+				_readyQueue.append(signedUUID)
+			}
+			return
+		}
+
 		let target = AnyApp(base: signed)
-		if !_visibleLibraries.isEmpty {
+		if !_visibleUpdateWindows.isEmpty {
+			windowInstallTarget = target
+		} else if !_visibleLibraries.isEmpty {
 			libraryInstallTarget = target
 		} else if Self._tabsAreCovered() {
 			// The tabs cannot show a sheet now: the Library opens on top and shows the install.

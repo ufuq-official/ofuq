@@ -180,6 +180,12 @@ extension ASRepository {
 
         public var marketplaceID: String?
 
+        /// Ofuq: the lowest iOS the app runs on, when the source gives it for the app (`minOSVersion`).
+        public var minOSVersion: OSVersion?
+
+        /// Ofuq: SHA-256 of the file (hex), when the source gives it: the download is checked against it.
+        public var sha256: String?
+
         public struct Screenshots: Decodable, Hashable, Sendable {
             public var iPhone: [URL]?
             public var iPad: [URL]?
@@ -293,6 +299,9 @@ extension ASRepository {
                 keys: [.downloads, .downloadCount, .downloadsCount]
             )
 
+            self.minOSVersion = container.lenient(OSVersion.self, forKey: .minOSVersion)
+            self.sha256 = Self._hexDigest(container.lenientString(forKey: .sha256))
+
             if
                 let marketplaceID = container.lenientString(forKey: .marketplaceID),
                 !marketplaceID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -353,6 +362,15 @@ extension ASRepository {
             case screenshots, screenshotURLs
             case marketplaceID
             case downloads, downloadCount, downloadsCount
+            case minOSVersion, sha256
+        }
+
+        /// A SHA-256 written as 64 hex characters (any case), lowercased; anything else is ignored.
+        static func _hexDigest(_ text: String?) -> String? {
+            guard let text else { return nil }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard trimmed.count == 64, trimmed.allSatisfy({ $0.isHexDigit }) else { return nil }
+            return trimmed
         }
 
         /// Reads a count written as a number or as a string such as "12,345".
@@ -406,6 +424,37 @@ extension ASRepository {
             subtitle ?? localizedDescription
         }
 
+        /// Ofuq: the build number of the newest version, when the source gives it.
+        public var currentBuild: String? {
+            currentAppVersion?.build
+        }
+
+        /// Ofuq: the size of the newest version's file, in bytes.
+        public var currentSize: Int64? {
+            if let size = currentAppVersion?.size, size > 0 {
+                return Int64(size)
+            }
+            return size
+        }
+
+        /// Ofuq: the lowest iOS the newest version runs on.
+        public var currentMinOSVersion: OSVersion? {
+            currentAppVersion?.minOSVersion ?? minOSVersion
+        }
+
+        /// Ofuq: SHA-256 (lowercase hex) of the newest version's file, when the source gives it.
+        public var currentSHA256: String? {
+            guard let version = currentAppVersion else { return sha256 }
+            if let digest = version.sha256 { return digest }
+            // The app's own digest only when it is about the same file.
+            return version.downloadURL == nil || version.downloadURL == downloadURL ? sha256 : nil
+        }
+
+        /// Ofuq: "What's New" of the newest version.
+        public var currentWhatsNew: String? {
+            currentAppVersion?.localizedDescription ?? versionDescription
+        }
+
         /// Screenshots from either key: the older `screenshotURLs` list or the newer `screenshots`.
         public var allScreenshotURLs: [URL]? {
             if let urls = screenshotURLs, !urls.isEmpty { return urls }
@@ -428,6 +477,8 @@ extension ASRepository {
             public var downloadURL: URL?
             public var size: UInt?
             public var minOSVersion: OSVersion?
+            /// Ofuq: SHA-256 (lowercase hex) of this version's file, when the source gives it.
+            public var sha256: String?
 
             public init(from decoder: any Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -441,6 +492,7 @@ extension ASRepository {
                     ?? (try? container.decodeIfPresent(String.self, forKey: .size))
                     .flatMap { UInt($0) }
                 self.minOSVersion = container.lenient(OSVersion.self, forKey: .minOSVersion)
+                self.sha256 = App._hexDigest(container.lenientString(forKey: .sha256))
             }
 
             static public func < (lhs: Self, rhs: Self) -> Bool {
@@ -451,7 +503,7 @@ extension ASRepository {
             public enum CodingKeys: String, CodingKey {
                 case version
                 case build = "buildVersion"
-                case date, localizedDescription, downloadURL, size, minOSVersion
+                case date, localizedDescription, downloadURL, size, minOSVersion, sha256
             }
         }
     }
@@ -809,6 +861,23 @@ public struct DateParsed: Codable, Equatable, Hashable, Comparable, Sendable {
 public struct OSVersion: Decodable, Hashable, CustomStringConvertible, Sendable {
     public var description: String {
         return "\(majorVersion).\(minorVersion).\(patchVersion)"
+    }
+
+    /// Ofuq: "16.4" instead of "16.4.0", "17" instead of "17.0.0".
+    public var shortDescription: String {
+        if patchVersion > 0 { return description }
+        if minorVersion > 0 { return "\(majorVersion).\(minorVersion)" }
+        return "\(majorVersion)"
+    }
+
+    /// Ofuq: whether a device running `major.minor.patch` can run an app that needs this version.
+    public func isSatisfied(byMajor major: Int, minor: Int, patch: Int) -> Bool {
+        let mine = [Int(majorVersion), Int(minorVersion), Int(patchVersion)]
+        let device = [major, minor, patch]
+        for index in 0..<3 where mine[index] != device[index] {
+            return device[index] > mine[index]
+        }
+        return true
     }
 
     public var majorVersion: UInt

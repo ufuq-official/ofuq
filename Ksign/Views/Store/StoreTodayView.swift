@@ -30,6 +30,8 @@ struct StoreTodayView: View {
 			ScrollView {
 				LazyVStack(alignment: .leading, spacing: 26) {
 					_header
+					// Ofuq: apps with a newer version, hidden when everything is up to date.
+					StoreUpdatesBanner()
 					// Ofuq: pictures managed from GitHub (banners/ folder), hidden when there are none.
 					StoreBannerCarousel()
 					_content
@@ -232,9 +234,28 @@ struct StoreCardButtonStyle: ButtonStyle {
 struct StoreAppDetailView: View {
 	let item: StoreApp
 
+	@ObservedObject private var _favorites = OfuqFavorites.shared
+
 	var body: some View {
+		let isFavorite = _favorites.isFavorite(item.app)
+
 		SourceAppsDetailView(source: item.source, app: item.app)
 			.toolbar(.visible, for: .navigationBar)
 			.navigationBarTitleDisplayMode(.inline)
+			.toolbar {
+				ToolbarItem(placement: .topBarTrailing) {
+					Button {
+						UIImpactFeedbackGenerator(style: .light).impactOccurred()
+						_favorites.toggle(item.app)
+					} label: {
+						Image(systemName: isFavorite ? "heart.fill" : "heart")
+							.foregroundStyle(isFavorite ? Color.red : Color.accentColor)
+					}
+					.accessibilityLabel(Text(isFavorite ? String.localized("Remove from Favorites") : String.localized("Add to Favorites")))
+				}
+			}
+			.onAppear {
+				_favorites.markSeen(item.app)
+			}
 	}
 }

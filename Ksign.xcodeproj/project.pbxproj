@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0FA0C0DE00000000000000AC /* OfuqLiveActivity.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 0FA0C0DE00000000000000A1 /* OfuqLiveActivity.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		3305BBAC2DB8944200660D45 /* Vapor in Frameworks */ = {isa = PBXBuildFile; productRef = 3305BBAB2DB8944200660D45 /* Vapor */; };
 		330F68FC2DBF7C8600D8C35D /* NimbleExtensions in Frameworks */ = {isa = PBXBuildFile; productRef = 330F68FB2DBF7C8600D8C35D /* NimbleExtensions */; };
 		330F68FE2DBF7C8600D8C35D /* NimbleViews in Frameworks */ = {isa = PBXBuildFile; productRef = 330F68FD2DBF7C8600D8C35D /* NimbleViews */; };
@@ -26,6 +27,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		0FA0C0DE00000000000000AE /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 3379C1B12DA869A1004372DA /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 0FA0C0DE00000000000000A5;
+			remoteInfo = OfuqLiveActivity;
+		};
 		AABA5D1D2DB3C87800BFCD2C /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 3379C1B12DA869A1004372DA /* Project object */;
@@ -35,13 +43,35 @@
 		};
 /* End PBXContainerItemProxy section */
 
+/* Begin PBXCopyFilesBuildPhase section */
+		0FA0C0DE00000000000000AD /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				0FA0C0DE00000000000000AC /* OfuqLiveActivity.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		0FA0C0DE00000000000000A1 /* OfuqLiveActivity.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = OfuqLiveActivity.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		336D43972DB7454A00206400 /* MobileCoreServices.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MobileCoreServices.framework; path = Platforms/AppleTVOS.platform/Developer/SDKs/AppleTVOS18.2.sdk/System/Library/Frameworks/MobileCoreServices.framework; sourceTree = DEVELOPER_DIR; };
 		3379C1B92DA869A1004372DA /* Ksign.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ksign.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		AABA5D192DB3C87800BFCD2C /* KsignTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KsignTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		0FA0C0DE00000000000000A4 /* Exceptions for "OfuqLiveActivity" folder in "OfuqLiveActivity" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 0FA0C0DE00000000000000A5 /* OfuqLiveActivity */;
+		};
 		3371F6492DA92A1800281AC6 /* Exceptions for "Ksign" folder in "Ksign" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
@@ -63,6 +93,19 @@
 /* End PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
+		0FA0C0DE00000000000000A2 /* OfuqLiveActivity */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				0FA0C0DE00000000000000A4 /* Exceptions for "OfuqLiveActivity" folder in "OfuqLiveActivity" target */,
+			);
+			path = OfuqLiveActivity;
+			sourceTree = "<group>";
+		};
+		0FA0C0DE00000000000000A3 /* OfuqShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = OfuqShared;
+			sourceTree = "<group>";
+		};
 		3379C1BB2DA869A1004372DA /* Ksign */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
@@ -75,6 +118,13 @@
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		0FA0C0DE00000000000000A7 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		3379C1B62DA869A1004372DA /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -120,6 +170,8 @@
 			isa = PBXGroup;
 			children = (
 				3379C1BB2DA869A1004372DA /* Ksign */,
+				0FA0C0DE00000000000000A3 /* OfuqShared */,
+				0FA0C0DE00000000000000A2 /* OfuqLiveActivity */,
 				3371F7302DA9ECDD00281AC6 /* Frameworks */,
 				3379C1BA2DA869A1004372DA /* Products */,
 			);
@@ -130,6 +182,7 @@
 			children = (
 				3379C1B92DA869A1004372DA /* Ksign.app */,
 				AABA5D192DB3C87800BFCD2C /* KsignTests.xctest */,
+				0FA0C0DE00000000000000A1 /* OfuqLiveActivity.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -137,6 +190,29 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		0FA0C0DE00000000000000A5 /* OfuqLiveActivity */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0FA0C0DE00000000000000A9 /* Build configuration list for PBXNativeTarget "OfuqLiveActivity" */;
+			buildPhases = (
+				0FA0C0DE00000000000000A6 /* Sources */,
+				0FA0C0DE00000000000000A7 /* Frameworks */,
+				0FA0C0DE00000000000000A8 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				0FA0C0DE00000000000000A2 /* OfuqLiveActivity */,
+				0FA0C0DE00000000000000A3 /* OfuqShared */,
+			);
+			name = OfuqLiveActivity;
+			packageProductDependencies = (
+			);
+			productName = OfuqLiveActivity;
+			productReference = 0FA0C0DE00000000000000A1 /* OfuqLiveActivity.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		3379C1B82DA869A1004372DA /* Ksign */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 3379C1CD2DA869A3004372DA /* Build configuration list for PBXNativeTarget "Ksign" */;
@@ -145,14 +221,17 @@
 				3379C1B62DA869A1004372DA /* Frameworks */,
 				3379C1B72DA869A1004372DA /* Resources */,
 				3379BC662DC9DB32004372DA /* Copy Acknowledgements */,
+				0FA0C0DE00000000000000AD /* Embed Foundation Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				339776072DC9D0F800642FFB /* PBXTargetDependency */,
+				0FA0C0DE00000000000000AF /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				3379C1BB2DA869A1004372DA /* Ksign */,
+				0FA0C0DE00000000000000A3 /* OfuqShared */,
 			);
 			name = Ksign;
 			packageProductDependencies = (
@@ -206,6 +285,9 @@
 				LastSwiftUpdateCheck = 1630;
 				LastUpgradeCheck = 1630;
 				TargetAttributes = {
+					0FA0C0DE00000000000000A5 = {
+						CreatedOnToolsVersion = 16.2;
+					};
 					3379C1B82DA869A1004372DA = {
 						CreatedOnToolsVersion = 16.2;
 						LastSwiftMigration = 1620;
@@ -251,11 +333,19 @@
 			targets = (
 				3379C1B82DA869A1004372DA /* Ksign */,
 				AABA5D182DB3C87800BFCD2C /* KsignTests */,
+				0FA0C0DE00000000000000A5 /* OfuqLiveActivity */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		0FA0C0DE00000000000000A8 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		3379C1B72DA869A1004372DA /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -290,6 +380,13 @@
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		0FA0C0DE00000000000000A6 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		3379C1B52DA869A1004372DA /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -307,6 +404,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		0FA0C0DE00000000000000AF /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 0FA0C0DE00000000000000A5 /* OfuqLiveActivity */;
+			targetProxy = 0FA0C0DE00000000000000AE /* PBXContainerItemProxy */;
+		};
 		339776072DC9D0F800642FFB /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			productRef = 339776062DC9D0F800642FFB /* LicensePlistBuildTool */;
@@ -319,6 +421,80 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		0FA0C0DE00000000000000AA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = OfuqLiveActivity/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Ofuq;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Ofuq by Abbas Mousawi. Based on Ksign (Nagata Asami) and Feather, GPL-3.0";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.1;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = nya.asami.ofuq.LiveActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		0FA0C0DE00000000000000AB /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = OfuqLiveActivity/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Ofuq;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Ofuq by Abbas Mousawi. Based on Ksign (Nagata Asami) and Feather, GPL-3.0";
+				IPHONEOS_DEPLOYMENT_TARGET = 16.1;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 2.0;
+				PRODUCT_BUNDLE_IDENTIFIER = nya.asami.ofuq.LiveActivity;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 		3379C1CB2DA869A3004372DA /* Debug */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReferenceAnchor = 3379C1BB2DA869A1004372DA /* Ksign */;
@@ -624,6 +800,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		0FA0C0DE00000000000000A9 /* Build configuration list for PBXNativeTarget "OfuqLiveActivity" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				0FA0C0DE00000000000000AA /* Debug */,
+				0FA0C0DE00000000000000AB /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		3379C1B42DA869A1004372DA /* Build configuration list for PBXProject "Ksign" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

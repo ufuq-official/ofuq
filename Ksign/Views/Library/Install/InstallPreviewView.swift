@@ -119,6 +119,8 @@ struct InstallPreviewView: View {
 		// This bundle ID is on the iPhone from now on: automatic installs give the next app another one.
 		if !isSharing {
 			InstalledApps.didSendForInstall(app.identifier)
+			// Remembered so the store can offer its updates (see OfuqUpdates).
+			OfuqUpdates.shared.didSendForInstall(app)
 		}
 
 		Task.detached(priority: .userInitiated) {

@@ -148,6 +148,29 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         _copyServerCertificates()
         _addDefaultCertificates()
 
+        // Ofuq: notifications on the device (ready to install, updates, subscription, certificate),
+        // the background check for new versions, and downloads that finish while Ofuq is closed.
+        OfuqNotifications.setUp()
+        OfuqBackgroundRefresh.register()
+        OfuqDownloadActivity.cleanUp()
+        DownloadManager.shared.restorePausedDownloads()
+        _ = OfuqUpdates.shared
+        _ = OfuqFavorites.shared
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            OfuqBackgroundRefresh.schedule()
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            OfuqCertificateHealth.shared.checkRevocation()
+        }
+
 #if SERVER
         // fallback just in case xd
         _downloadSSLCertificates()
@@ -155,6 +178,19 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
     
+    /// Ofuq: iOS finished (or gave up on) downloads that went on while Ofuq was closed, see BackgroundTransfer.
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        guard identifier == BackgroundTransfer.identifier else {
+            completionHandler()
+            return
+        }
+        BackgroundTransfer.shared.reconnect(completionHandler: completionHandler)
+    }
+
     private func _initializeBuiltInSources() {
         Storage.shared.addBuiltInSources()
     }

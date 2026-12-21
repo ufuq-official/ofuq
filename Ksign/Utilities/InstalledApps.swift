@@ -81,6 +81,13 @@ enum InstalledApps {
 		UserDefaults.standard.set(history, forKey: _historyKey)
 	}
 
+	/// Whether iOS says an app with this bundle ID is installed. Nil when iOS does not tell Ofuq about
+	/// other apps (newer iOS), so nothing is known.
+	static func isInstalled(_ identifier: String) -> Bool? {
+		guard _systemAnswers else { return nil }
+		return _systemIsInstalled(identifier)
+	}
+
 	private static func _isTaken(_ identifier: String) -> Bool {
 		if _reserved.contains(identifier) {
 			return true

@@ -76,11 +76,13 @@ enum StoreTab: String, Hashable, CaseIterable {
 }
 
 // MARK: - Root
-/// Loads the sources once for every tab, and shows the install sheet of a one tap install.
+/// Loads the sources once for every tab, and shows the install sheet of a one tap install,
+/// and the updates window (see OfuqUpdates).
 struct StoreRootModifier: ViewModifier {
 	let sources: FetchedResults<AltSource>
 
 	@ObservedObject private var _installer = StoreInstaller.shared
+	@ObservedObject private var _updates = OfuqUpdates.shared
 
 	func body(content: Content) -> some View {
 		content
@@ -91,6 +93,15 @@ struct StoreRootModifier: ViewModifier {
 				InstallPreviewView(app: app.base)
 					.presentationDetents([.height(200)])
 					.presentationDragIndicator(.visible)
+			}
+			// Its own view: one view can't present two sheets.
+			.background {
+				Color.clear
+					.sheet(isPresented: $_updates.isPresentingWindow) {
+						StoreUpdatesSheet()
+							.presentationDetents([.large])
+							.presentationDragIndicator(.visible)
+					}
 			}
 	}
 }

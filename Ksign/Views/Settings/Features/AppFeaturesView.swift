@@ -11,9 +11,28 @@ import UserNotifications
 
 struct AppFeaturesView: View {
     @StateObject private var _optionsManager = OptionsManager.shared
+    @AppStorage(NetworkWatcher.wifiOnlyKey) private var _wifiOnly = false
+    @AppStorage(OfuqUpdates.showOnLaunchKey) private var _showUpdates = true
     
     var body: some View {
         NBList(.localized("App Features")) {
+            Section {
+                Toggle(isOn: $_wifiOnly) {
+                    Label(.localized("Download on Wi-Fi Only"), systemImage: "wifi")
+                }
+                Toggle(isOn: $_showUpdates) {
+                    Label(.localized("Show Updates When Ofuq Opens"), systemImage: "arrow.down.app")
+                }
+                NavigationLink {
+                    OfuqStorageView()
+                } label: {
+                    Label(.localized("Storage"), systemImage: "internaldrive")
+                }
+            } header: {
+                Text(.localized("Downloads"))
+            } footer: {
+                Text(.localized("With Wi-Fi only on, downloads wait on mobile data and continue by themselves on Wi-Fi."))
+            }
             Section {
                 Toggle(isOn: $_optionsManager.options.backgroundAudio) {
                     Label(.localized("Keep app running in background"), systemImage: "arrow.trianglehead.2.clockwise")

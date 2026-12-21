@@ -94,6 +94,43 @@ final class OfuqLicense: ObservableObject {
 	/// A short code for this install, shown on the lock screen so a subscriber can send it to the owner.
 	var installId: String { Self._installId() }
 
+	// MARK: - Subscription
+
+	/// Whole days until the subscription ends (0 once it ended), nil when the receipt gives no end.
+	var daysLeft: Int? {
+		guard let expires else { return nil }
+		let seconds = expires.timeIntervalSinceNow
+		return seconds <= 0 ? 0 : Int((seconds / 86_400).rounded(.up))
+	}
+
+	/// Three days or less left (the account button shows a badge, see StoreAccountButton).
+	var endsSoon: Bool {
+		guard let daysLeft else { return false }
+		return daysLeft <= 3
+	}
+
+	private static let _reminderIDs = ["ofuq.subscription.3d", "ofuq.subscription.1d"]
+
+	/// Reminders 3 days and 1 day before the subscription ends, moved when the receipt is renewed.
+	private func _scheduleReminders() {
+		OfuqNotifications.cancel(Self._reminderIDs)
+		guard let expires, expires > Date() else { return }
+		OfuqNotifications.post(
+			id: Self._reminderIDs[0],
+			title: .localized("Subscription Ends Soon"),
+			body: .localized("Your Ofuq subscription ends in 3 days. Renew it to keep the store and updates."),
+			at: expires.addingTimeInterval(-3 * 86_400),
+			action: .account
+		)
+		OfuqNotifications.post(
+			id: Self._reminderIDs[1],
+			title: .localized("Subscription Ends Tomorrow"),
+			body: .localized("Your Ofuq subscription ends tomorrow. Renew it to keep the store and updates."),
+			at: expires.addingTimeInterval(-86_400),
+			action: .account
+		)
+	}
+
 	// MARK: - Checking
 
 	/// Asks the site whether this device may use Ofuq.
@@ -194,8 +231,13 @@ final class OfuqLicense: ObservableObject {
 				defaults.set(name, forKey: Self._nameKey)
 			}
 			if let ms = json["expires"] as? Double, ms > 0 {
-				expires = Date(timeIntervalSince1970: ms / 1000)
+				let fresh = Date(timeIntervalSince1970: ms / 1000)
+				let changed = fresh != expires
+				expires = fresh
 				defaults.set(ms, forKey: Self._expiresKey)
+				if changed || state != .allowed {
+					_scheduleReminders()
+				}
 			}
 			let wasAllowed = state == .allowed
 			state = .allowed
