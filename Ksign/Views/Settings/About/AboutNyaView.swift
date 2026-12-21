@@ -3,7 +3,8 @@
 //  Ksign
 //
 //  Created by Nagata Asami on 23/5/25.
-//  Reworked for Ofuq (Abbas Mousawi); the credits to Ksign and Feather are kept as required by GPL-3.0.
+//  Reworked for Ofuq (Abbas Mousawi). The notices GPL-3.0 asks for (Ksign, Feather, the license) are in
+//  OfuqLegalNoticeView, behind the last row.
 //
 
 import SwiftUI
@@ -85,16 +86,11 @@ struct AboutNyaView: View {
 				)
 			}
 
-			NBSection(.localized("Based on")) {
-				_credit(name: "Nyasami", desc: String.localized("Ksign developer"), github: "nyasami")
-				NavigationLink(destination: AboutView()) {
-					HStack {
-						Text("About the original Feather")
-						Spacer()
-					}
+			// GPL-3.0 (section 5d): the legal notices stay reachable, as one quiet row at the end.
+			Section {
+				NavigationLink(destination: OfuqLegalNoticeView()) {
+					Text(String.localized("Licenses"))
 				}
-			} footer: {
-				Text(.localized("Ofuq is built on the open-source Ksign and Feather projects and is distributed under the GPL-3.0 license. Thank you to their developers! ❤️"))
 			}
 		}
 		.onAppear {
@@ -154,28 +150,6 @@ extension AboutNyaView {
 			.contentShape(Rectangle())
 		}
 		.buttonStyle(.plain)
-	}
-
-	@ViewBuilder
-	private func _credit(
-		name: String?,
-		desc: String?,
-		github: String
-	) -> some View {
-		FRIconCellView(
-			title: name ?? github,
-			subtitle: desc ?? "",
-			iconUrl: URL(string: "https://github.com/\(github).png")!,
-			trailing: AnyView(
-				Image(systemName: "arrow.up.right")
-					.foregroundStyle(.secondary)
-			)
-		)
-		.onTapGesture {
-			if let url = URL(string: "https://github.com/\(github)") {
-				UIApplication.shared.open(url)
-			}
-		}
 	}
 }
 
