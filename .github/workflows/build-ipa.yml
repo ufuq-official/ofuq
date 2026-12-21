@@ -292,6 +292,26 @@ jobs:
       # attached inside a password-protected 7z (AES-256, file names hidden too), with the password kept
       # in the repository secret IPA_ARCHIVE_PASSWORD (Settings > Secrets and variables > Actions).
       # Without that secret the IPA is built but not attached at all. Open the 7z with 7-Zip on Windows.
+      # The fingerprint of the IPA inside the protected 7z, readable without the password (run summary and
+      # annotations). The Windows signer of Ofuq pins it, so it signs only this exact build.
+      - name: Record the IPA fingerprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          ipa=$(ls packages/*.ipa | head -n 1)
+          sum=$(shasum -a 256 "$ipa" | cut -d' ' -f1)
+          info=$(mktemp -d)
+          unzip -q -o "$ipa" 'Payload/*.app/Info.plist' -d "$info"
+          plist=$(ls "$info"/Payload/*.app/Info.plist | head -n 1)
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
+          build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")
+          echo "::notice title=Ofuq.ipa SHA-256::$sum (version $version, build $build, $(stat -f%z "$ipa") bytes)"
+          {
+            echo "## Ofuq.ipa"
+            echo "- Version: $version ($build)"
+            echo "- SHA-256: \`$sum\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Protect IPA with a password
         id: protect
         shell: bash
