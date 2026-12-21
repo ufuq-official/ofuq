@@ -34,6 +34,9 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
     // apps, news etc.
     /// Opaque local cache namespace. It is never shown or sent to an artwork provider.
     public var artworkScope: String?
+    /// Ofuq: a source the app manages (added by Ofuq, not by the user). Its links and identity stay hidden.
+    /// Never read from the source file.
+    public var isManaged = false
     public var apps: [App]
     public var featuredApps: [App.ID]?
     public var news: [News]?

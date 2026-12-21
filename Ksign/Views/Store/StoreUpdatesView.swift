@@ -81,7 +81,7 @@ struct StoreUpdateRow: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 10) {
 			HStack(spacing: 12) {
-				StoreAppIcon(url: update.item.app.iconURL ?? update.record.iconURL, size: 54)
+				StoreAppIcon(app: update.item.app, source: update.item.source, isGame: update.item.isGame, size: 54)
 
 				VStack(alignment: .leading, spacing: 3) {
 					Text(update.record.name)

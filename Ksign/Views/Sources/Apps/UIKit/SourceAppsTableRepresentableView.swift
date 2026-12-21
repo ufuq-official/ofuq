@@ -361,7 +361,8 @@ extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITabl
                 }, image: UIImage(systemName: "arrow.down"))
             )
             
-            return UIMenu(children: [downloadsMenu, versionsMenu])
+            // Ofuq: the download links of the sources Ofuq manages stay private.
+            return UIMenu(children: entry.source.isManaged ? [downloadsMenu] : [downloadsMenu, versionsMenu])
         }
     }
     

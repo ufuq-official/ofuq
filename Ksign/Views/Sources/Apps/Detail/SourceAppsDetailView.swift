@@ -80,7 +80,7 @@ struct SourceAppsDetailView: View {
 						// A source can offer previous releases without release notes.
 						if let versions = app.versions, !versions.isEmpty {
 							NavigationLink(
-								destination: VersionHistoryView(app: app, versions: versions)
+								destination: VersionHistoryView(app: app, versions: versions, canCopyLinks: !source.isManaged)
 									.navigationTitle(.localized("Version History"))
 									.navigationBarTitleDisplayMode(.large)
 							) {

@@ -141,7 +141,11 @@ struct OfuqStorageView: View {
 				.temporary: Self._size(of: FileManager.default.temporaryDirectory),
 			]
 		}.value
-		_sizes = sizes
+		// The recovered icons have their own cache (Settings > Smart Icons).
+		let icons = Int64(await SmartIconService.shared.diagnostics().disk)
+		var all = sizes
+		all[.imageCache, default: 0] += icons
+		_sizes = all
 		_isMeasuring = false
 	}
 
@@ -185,6 +189,12 @@ struct OfuqStorageView: View {
 		case .imageCache:
 			(ImagePipeline.shared.configuration.dataCache as? DataCache)?.removeAll()
 			(ImagePipeline.shared.configuration.imageCache as? Nuke.ImageCache)?.removeAll()
+			Task {
+				await SmartIconService.shared.clear(missingOnly: false)
+				// Icons on screen load again.
+				UserDefaults.standard.set(UUID().uuidString, forKey: IconPreference.revision)
+				await _measure()
+			}
 		case .temporary:
 			// Only when nothing is being imported or signed: they work in the temporary folder.
 			guard _downloads.downloads.isEmpty, StoreInstaller.shared.phases.isEmpty else {

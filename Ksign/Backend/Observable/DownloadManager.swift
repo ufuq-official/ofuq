@@ -126,6 +126,8 @@ class Download: Identifiable, @unchecked Sendable, ObservableObject {
 	var transfer: SegmentedTransfer?
 	/// Set while asking the server whether the file can be downloaded in parts.
 	var isProbing = false
+	/// Ofuq: the size the free space was last compared with (once per size: the store's, then the server's).
+	var spaceCheckedFor: Int64?
 
 	/// Ofuq: what the store knows about the file, checked once it is downloaded (see DownloadIntegrity).
 	var expectedSize: Int64?
@@ -185,6 +187,8 @@ class Download: Identifiable, @unchecked Sendable, ObservableObject {
 /// Errors the download itself reports (network errors keep their own `URLError` description).
 enum DownloadError: LocalizedError {
 	case httpStatus(Int)
+	/// Ofuq: the file can't fit on the iPhone (`needed`: the file, `available`: the free space).
+	case notEnoughSpace(needed: Int64, available: Int64)
 
 	var errorDescription: String? {
 		switch self {
@@ -192,6 +196,11 @@ enum DownloadError: LocalizedError {
 			return .localized(
 				"The server answered with error %@. The download link may be broken or temporarily unavailable.",
 				arguments: String(code)
+			)
+		case .notEnoughSpace(let needed, let available):
+			return .localized(
+				"Not enough space on this device: the download needs %@ and %@ is free. Free up some space and try again.",
+				arguments: needed.formattedByteCount, available.formattedByteCount
 			)
 		}
 	}
@@ -571,6 +580,11 @@ class DownloadManager: NSObject, ObservableObject {
 			return
 		}
 
+		// The size the store gives: a file that can't fit stops before anything is downloaded.
+		if let expected = download.expectedSize, !_checkSpace(download, total: expected) {
+			return
+		}
+
 		download.isProbing = true
 		let url = download.url
 		let userAgent = download.usesBrowserUserAgent ? Self.browserUserAgent : nil
@@ -589,6 +603,7 @@ class DownloadManager: NSObject, ObservableObject {
 				return
 			}
 			if let plan {
+				guard self._checkSpace(download, total: plan.total) else { return }
 				// The same file as the saved part: continue it. Otherwise start over.
 				var resuming: [SegmentedTransfer.Range]?
 				if
@@ -614,6 +629,54 @@ class DownloadManager: NSObject, ObservableObject {
 				self._restart(download)
 			}
 		}
+	}
+
+	// MARK: Space
+
+	/// Ofuq (from 1.9): compares the free space with the size of the file once it is known. A file that
+	/// can't fit is stopped straight away instead of failing at the end; when the app may not fit once
+	/// unpacked, signed and installed (about 2.5 times the file), the user is told and can cancel.
+	/// False when stopped. Main queue.
+	private func _checkSpace(_ download: Download, total: Int64) -> Bool {
+		guard total > 0, download.spaceCheckedFor != total else { return true }
+		let isFirstCheck = download.spaceCheckedFor == nil
+		download.spaceCheckedFor = total
+		guard let available = Self._availableSpace() else { return true }
+
+		// A download in parts that continues already has its received parts on disk.
+		let received = download.saved?.ranges.reduce(Int64(0)) { $0 + $1.received } ?? 0
+		let left = max(total - received, 0)
+		if available < left + Self._spaceMargin {
+			_fail(download, error: DownloadError.notEnoughSpace(needed: total, available: available))
+			return false
+		}
+
+		let comfortable = Int64(Double(total) * 2.5)
+		if isFirstCheck, available < comfortable, UIApplication.topViewController() != nil {
+			UIAlertController.showAlert(
+				title: .localized("Space may not be enough"),
+				message: .localized(
+					"This app is %@. Unpacking, signing and installing it can take about %@, and %@ is free.",
+					arguments: total.formattedByteCount, comfortable.formattedByteCount, available.formattedByteCount
+				),
+				actions: [
+					UIAlertAction(title: .localized("Cancel Download"), style: .destructive) { [weak self] _ in
+						self?.cancelDownload(download)
+					},
+					UIAlertAction(title: .localized("Continue"), style: .cancel)
+				]
+			)
+		}
+		return true
+	}
+
+	/// Kept free after a download, for iOS.
+	private static let _spaceMargin: Int64 = 200 * 1024 * 1024
+
+	/// Free space for something the user asked for (iOS may also clear caches for it).
+	private static func _availableSpace() -> Int64? {
+		let values = try? URL.documentsDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+		return values?.volumeAvailableCapacityForImportantUsage
 	}
 
 	private func _startParts(

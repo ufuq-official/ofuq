@@ -112,8 +112,8 @@ struct AboutNyaView: View {
 		UIAlertController.showAlertWithOk(
 			title: String.localized("What's new in Ofuq %@", arguments: Bundle.main.version),
 			message: Bundle.main.preferredLocalizations.first?.hasPrefix("ar") == true
-				? "شاهد عدد التطبيقات والألعاب على جهازك، واسترجع صور التطبيقات المفقودة، وتلقّ تنبيهاً عندما يلزم تحديث أُفق."
-				: "See your app and game counts, recover missing icons and get notified when Ofuq needs an update.",
+				? "تفعيل بكود الوصل، ونافذة التحديثات عند الفتح، وتنزيل أسرع يستمر في الخلفية مع الجزيرة الديناميكية، و«مصادري» من قائمة الحساب، واستيراد الشهادة بخطوة واحدة، واسترجاع صور التطبيقات المفقودة."
+				: "Activation with your receipt code, an updates window at launch, faster downloads that continue in the background with the Dynamic Island, My Sources in the account menu, one-step certificate import and recovered app icons.",
 			isCancel: true,
 			thankYou: true
 		)
