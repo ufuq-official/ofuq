@@ -17,7 +17,7 @@ enum OfuqSignature {
 	/// The site's public keys, as https://ofuq-store.com/api/app/key shows them. Before the site ever changes
 	/// its key, the new one is added here first, so the copies already installed keep trusting the answers.
 	static let publicKeys: [String] = [
-		"OFUQ_SIGNING_KEY",
+		"+zskl58hXO1ZcJV6zayNCe1HSPpjj7wuw4sArSDhPwY=",
 	]
 
 	private static let _keys: [Curve25519.Signing.PublicKey] = publicKeys.compactMap { text in
