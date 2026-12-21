@@ -16115,7 +16115,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "إصدارات جديدة لتطبيقاتك المفضلة: %@"
+            "value" : "إصدارات جديدة لتطبيقاتك المفضّلة: %@"
           }
         },
         "en" : {
@@ -16693,7 +16693,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "المفضلة"
+            "value" : "المفضّلة"
           }
         },
         "en" : {
@@ -16710,7 +16710,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "المفضلة (جديد: %@)"
+            "value" : "المفضّلة (جديد: %@)"
           }
         },
         "en" : {
@@ -16948,7 +16948,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "إصدار جديد لتطبيق مفضل"
+            "value" : "إصدار جديد لتطبيق مفضّل"
           }
         },
         "en" : {
@@ -16982,7 +16982,7 @@
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "لا توجد مفضلة بعد"
+            "value" : "لا توجد تطبيقات مفضّلة بعد"
           }
         },
         "en" : {

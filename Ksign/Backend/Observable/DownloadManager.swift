@@ -576,43 +576,42 @@ class DownloadManager: NSObject, ObservableObject {
 		let userAgent = download.usesBrowserUserAgent ? Self.browserUserAgent : nil
 		let allowsExpensive = !NetworkWatcher.wifiOnly
 		let saved = download.saved ?? DownloadStore.load(download.id)
-		Task.detached(priority: .userInitiated) { [weak self] in
+		// The probe runs off the main queue (a nonisolated async call); the rest is back on the main queue.
+		Task { @MainActor [weak self] in
 			let plan = await SegmentedTransfer.probe(url, userAgent: userAgent, allowsExpensive: allowsExpensive)
-			await MainActor.run {
-				download.isProbing = false
-				// Cancelled or paused by the user meanwhile?
-				guard
-					let self,
-					self.getDownload(by: download.id) === download,
-					download.state == .active
-				else {
+			download.isProbing = false
+			// Cancelled or paused by the user meanwhile?
+			guard
+				let self,
+				self.getDownload(by: download.id) === download,
+				download.state == .active
+			else {
+				return
+			}
+			if let plan {
+				// The same file as the saved part: continue it. Otherwise start over.
+				var resuming: [SegmentedTransfer.Range]?
+				if
+					let saved,
+					saved.total == plan.total,
+					saved.validator == nil || plan.validator == nil || saved.validator == plan.validator,
+					!saved.ranges.isEmpty
+				{
+					resuming = saved.ranges
+				} else if saved != nil {
+					DownloadStore.remove(download.id)
+				}
+				self._startParts(download, plan: plan, userAgent: userAgent, resuming: resuming)
+			} else {
+				if saved != nil {
+					DownloadStore.remove(download.id)
+					download.saved = nil
+				}
+				if !NetworkWatcher.shared.isConnected {
+					self._wait(download)
 					return
 				}
-				if let plan {
-					// The same file as the saved part: continue it. Otherwise start over.
-					var resuming: [SegmentedTransfer.Range]?
-					if
-						let saved,
-						saved.total == plan.total,
-						saved.validator == nil || plan.validator == nil || saved.validator == plan.validator,
-						!saved.ranges.isEmpty
-					{
-						resuming = saved.ranges
-					} else if saved != nil {
-						DownloadStore.remove(download.id)
-					}
-					self._startParts(download, plan: plan, userAgent: userAgent, resuming: resuming)
-				} else {
-					if saved != nil {
-						DownloadStore.remove(download.id)
-						download.saved = nil
-					}
-					if !NetworkWatcher.shared.isConnected {
-						self._wait(download)
-						return
-					}
-					self._restart(download)
-				}
+				self._restart(download)
 			}
 		}
 	}

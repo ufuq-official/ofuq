@@ -38,10 +38,11 @@ final class BackgroundTransfer: NSObject {
 		return queue
 	}()
 
-	// Only touched on `_queue`.
+	// Only touched on `_queue` (but `_completionHandler`).
 	/// Bytes written by each running task, with its download.
 	private var _written: [Int: (id: String, bytes: Int64)] = [:]
 	private var _lastReport: [String: Date] = [:]
+	/// What iOS gave to be called once the events of a background launch are handled. Main queue only.
 	private var _completionHandler: (() -> Void)?
 
 	/// Created at once: iOS delivers the events of downloads that ended while Ofuq was closed to it.
@@ -100,9 +101,8 @@ final class BackgroundTransfer: NSObject {
 	/// iOS woke Ofuq for finished background downloads (AppDelegate). Main queue.
 	func reconnect(completionHandler: @escaping () -> Void) {
 		// The session (created with `shared`) receives the waiting events; iOS is told once they are handled.
-		_queue.addOperation { [self] in
-			_completionHandler = completionHandler
-		}
+		// Kept on the main queue: the end of the events is reported there too, so neither can pass the other.
+		_completionHandler = completionHandler
 	}
 
 	// MARK: Helpers
@@ -208,8 +208,10 @@ extension BackgroundTransfer: URLSessionDownloadDelegate {
 	}
 
 	func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-		let handler = _completionHandler
-		_completionHandler = nil
-		DispatchQueue.main.async { handler?() }
+		DispatchQueue.main.async {
+			let handler = self._completionHandler
+			self._completionHandler = nil
+			handler?()
+		}
 	}
 }

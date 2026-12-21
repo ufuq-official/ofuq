@@ -120,11 +120,12 @@ struct OfuqStorageView: View {
 
 	// MARK: Sizes
 
-	private static var _ipaFolder: URL { URL.documentsDirectory.appendingPathComponent("Downloads") }
-	private static var _libraryFolders: [URL] {
+	// Read off the main thread while measuring: not tied to the view's main actor.
+	nonisolated private static var _ipaFolder: URL { URL.documentsDirectory.appendingPathComponent("Downloads") }
+	nonisolated private static var _libraryFolders: [URL] {
 		["Signed", "Unsigned"].map { URL.documentsDirectory.appendingPathComponent("App").appendingPathComponent($0) }
 	}
-	private static var _imageCacheFolder: URL {
+	nonisolated private static var _imageCacheFolder: URL {
 		URL.cachesDirectory.appendingPathComponent("thewonderofyou.Feather.datacache")
 	}
 
@@ -144,7 +145,7 @@ struct OfuqStorageView: View {
 		_isMeasuring = false
 	}
 
-	private static func _size(of folder: URL) -> Int64 {
+	nonisolated private static func _size(of folder: URL) -> Int64 {
 		let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .isRegularFileKey]
 		guard let enumerator = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: keys) else {
 			return 0
