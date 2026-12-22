@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-STOPPED = "https://ofuq-store.com/api/app/retired.png?v=1"
+STOPPED = "https://ofuq-store.com/api/app/retired.png?v=2"
 CONTACT = "https://t.me/ofuq_store"
 
 FILES = {
