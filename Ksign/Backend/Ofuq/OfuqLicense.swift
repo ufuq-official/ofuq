@@ -11,6 +11,12 @@
 //  checked again. The server can answer that the code was cancelled, the subscription expired, or this
 //  device / this certificate was blocked: the app then shows the lock screen (OfuqLockView).
 //
+//  When the owner opens Ofuq only for certificates he approved ("القفل الكامل" in Wasl), a right code with a
+//  new certificate waits for him: the app keeps the code in the keychain, shows the waiting screen, and sends
+//  the code again every few seconds while that screen is up and whenever Ofuq is opened. It opens by itself
+//  once he approves; nothing has to be deleted or typed again. A device that was locked also asks again each
+//  time it is opened, so lifting a ban in Wasl is enough to open it.
+//
 //  The store's content (sources, banners, cards, the Ofuq catalog and every download) is only served
 //  by the site with a valid session. So a copy with this screen removed still gets nothing from Ofuq.
 //
@@ -39,12 +45,16 @@ final class OfuqLicense: ObservableObject {
 		case allowed
 		/// No (valid) session: the code has to be entered.
 		case needsActivation
+		/// The code is right, and the owner still has to approve this copy's certificate.
+		case waitingApproval
 		/// Locked, with the server's message.
 		case locked(String)
 	}
 
 	@Published private(set) var state: State = .checking
 	@Published private(set) var isBusy = false
+	/// The code in the activation screen's field; a code that waits for the owner's approval is filled in again.
+	@Published var code = ""
 	/// A message under the code field (wrong code, code in use, ...).
 	@Published private(set) var activationError: String?
 	/// Where the lock screen's button goes.
@@ -66,8 +76,12 @@ final class OfuqLicense: ObservableObject {
 	private static let _keychainService = "ofuq.license"
 	private static let _installAccount = "installId"
 	private static let _sessionAccount = "session"
+	/// The code that waits for the owner's approval.
+	private static let _waitingAccount = "waitingCode"
 	/// Coming back to the front checks again only after this long.
 	private static let _minInterval: TimeInterval = 5 * 60
+	/// The same while the owner's approval is awaited.
+	private static let _waitingInterval: TimeInterval = 5
 	/// How long an activated device works without reaching the site.
 	private static let _offlineGrace: TimeInterval = 3 * 24 * 3600
 	private static let _offlineMessage = "أفق يحتاج اتصال بالإنترنت حتى يتحقق من اشتراكك. اتصل بالإنترنت واضغط \"تحقق مرة ثانية\"."
@@ -83,11 +97,13 @@ final class OfuqLicense: ObservableObject {
 		let expiresMs = defaults.double(forKey: Self._expiresKey)
 		expires = expiresMs > 0 ? Date(timeIntervalSince1970: expiresMs / 1000) : nil
 		movedNotice = defaults.string(forKey: Self._movedKey)
+		let waitingCode = Self._readKeychain(Self._waitingAccount)
+		code = waitingCode ?? ""
 
 		if let locked = defaults.string(forKey: Self._lockedKey) {
 			state = .locked(locked)
 		} else if Self._session() == nil {
-			state = .needsActivation
+			state = waitingCode == nil ? .needsActivation : .waitingApproval
 		} else if Self._withinGrace() {
 			// Opens at once; the check runs right after.
 			state = .allowed
@@ -159,18 +175,27 @@ final class OfuqLicense: ObservableObject {
 				completion?()
 				return
 			}
-			if !force, let last = self._lastCheck, Date().timeIntervalSince(last) < Self._minInterval {
+			let interval = self.state == .waitingApproval ? Self._waitingInterval : Self._minInterval
+			if !force, let last = self._lastCheck, Date().timeIntervalSince(last) < interval {
 				completion?()
 				return
 			}
-			guard let session = Self._session() else {
-				if case .locked = self.state {} else { self.state = .needsActivation }
+			var payload = Self._payload()
+			if let session = Self._session() {
+				payload["session"] = session
+			} else if let waiting = Self._readKeychain(Self._waitingAccount) {
+				self._lastCheck = Date()
+				self._send(waiting, transfer: false, again: true, completion: completion)
+				return
+			} else if case .locked = self.state {
+				// Locked before it was ever activated: asked without a session, so the lock goes once the site
+				// no longer blocks this certificate (the code screen comes next).
+			} else {
+				self.state = .needsActivation
 				completion?()
 				return
 			}
 			self._lastCheck = Date()
-			var payload = Self._payload()
-			payload["session"] = session
 			self._post("check", payload) { json, refused in
 				self._handle(json, newSession: nil, refused: refused)
 				completion?()
@@ -194,25 +219,50 @@ final class OfuqLicense: ObservableObject {
 			guard !self.isBusy else { return }
 			self.activationError = nil
 			self.canTransfer = false
-			var payload = Self._payload()
-			payload["code"] = typed
-			if transfer { payload["transfer"] = true }
-			self._post("activate", payload) { json, refused in
-				guard let json else {
+			self._send(typed, transfer: transfer, again: false)
+		}
+	}
+
+	/// Leaves the waiting screen to type another code.
+	func forgetWaitingCode() {
+		Self._deleteKeychain(Self._waitingAccount)
+		code = ""
+		activationError = nil
+		if state == .waitingApproval { state = .needsActivation }
+	}
+
+	/// `again`: a code that waits for the owner's approval, sent by itself. Without an answer it goes on waiting.
+	/// Main queue only.
+	private func _send(_ typed: String, transfer: Bool, again: Bool, completion: (() -> Void)? = nil) {
+		var payload = Self._payload()
+		payload["code"] = typed
+		if transfer { payload["transfer"] = true }
+		if again { payload["again"] = true }
+		_post("activate", payload) { json, refused in
+			defer { completion?() }
+			guard let json else {
+				if !again {
 					self.activationError = refused
 						? Self._refusedMessage
 						: "ما قدرنا نوصل للسيرفر. تأكد من الإنترنت وحاول مرة ثانية."
-					return
 				}
-				let status = json["status"] as? String
-				if status == "allowed", let session = json["session"] as? String, !session.isEmpty {
-					self._handle(json, newSession: session)
-				} else if status == "blocked" {
-					self._handle(json, newSession: nil)
-				} else {
-					self.canTransfer = status == "in_use" && json["canTransfer"] as? Bool == true
-					self.activationError = json["message"] as? String ?? "الكود غير صحيح."
-				}
+				return
+			}
+			let status = json["status"] as? String
+			if status == "allowed", let session = json["session"] as? String, !session.isEmpty {
+				self._handle(json, newSession: session)
+			} else if status == "blocked" || status == "pending" {
+				if status == "pending" { Self._writeKeychain(Self._waitingAccount, typed) }
+				self._handle(json, newSession: nil)
+			} else if again, status == "too_many" {
+				// Wrong codes typed by others on the same network (many phones share one address): goes on waiting.
+			} else {
+				// Wrong, ended or on another device: back to the code screen, with the reason.
+				Self._deleteKeychain(Self._waitingAccount)
+				UserDefaults.standard.removeObject(forKey: Self._lockedKey)
+				self.state = .needsActivation
+				self.canTransfer = status == "in_use" && json["canTransfer"] as? Bool == true
+				self.activationError = json["message"] as? String ?? "الكود غير صحيح."
 			}
 		}
 	}
@@ -275,6 +325,8 @@ final class OfuqLicense: ObservableObject {
 		switch status {
 		case "allowed":
 			if let newSession { Self._writeKeychain(Self._sessionAccount, newSession) }
+			Self._deleteKeychain(Self._waitingAccount)
+			code = ""
 			defaults.set(Date().timeIntervalSince1970, forKey: Self._lastOkKey)
 			defaults.removeObject(forKey: Self._lockedKey)
 			defaults.removeObject(forKey: Self._movedKey)
@@ -310,6 +362,11 @@ final class OfuqLicense: ObservableObject {
 				defaults.set(message, forKey: Self._movedKey)
 			}
 			state = .needsActivation
+		case "pending":
+			_waitForApproval()
+		case "blocked" where json["pending"] as? Bool == true:
+			// Activated before the owner had to approve this certificate: the session stays, and opens Ofuq then.
+			_waitForApproval()
 		case "expired", "blocked":
 			defaults.removeObject(forKey: Self._lastOkKey)
 			if status == "expired" {
@@ -324,6 +381,14 @@ final class OfuqLicense: ObservableObject {
 		default:
 			break
 		}
+	}
+
+	private func _waitForApproval() {
+		let defaults = UserDefaults.standard
+		defaults.removeObject(forKey: Self._lastOkKey)
+		defaults.removeObject(forKey: Self._lockedKey)
+		activationError = nil
+		state = .waitingApproval
 	}
 
 	/// The store's lists are read again with the new session.

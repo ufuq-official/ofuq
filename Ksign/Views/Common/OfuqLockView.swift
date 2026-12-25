@@ -3,7 +3,8 @@
 //  Ofuq
 //
 //  Covers the whole app until OfuqLicense allows it: the activation code screen the first time,
-//  a short wait while the first check runs, or the lock screen with the site's message.
+//  a short wait while the first check runs, the waiting screen while the owner still has to approve
+//  this copy's certificate, or the lock screen with the site's message.
 //
 
 import SwiftUI
@@ -11,7 +12,6 @@ import SwiftUI
 struct OfuqLockView: View {
 	@ObservedObject var license: OfuqLicense
 	@ObservedObject private var messages = OfuqMessages.shared
-	@State private var code = ""
 	@State private var copied = false
 	@State private var confirmTransfer = false
 	@FocusState private var codeFocused: Bool
@@ -29,6 +29,8 @@ struct OfuqLockView: View {
 							.padding(.top, 200)
 					case .needsActivation:
 						_activation
+					case .waitingApproval:
+						_waiting
 					case .locked(let message):
 						_locked(message)
 					}
@@ -67,7 +69,7 @@ struct OfuqLockView: View {
 					.background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
 			}
 
-			TextField("XXXXX-XXXXX", text: $code)
+			TextField("XXXXX-XXXXX", text: $license.code)
 				.textInputAutocapitalization(.characters)
 				.autocorrectionDisabled()
 				.keyboardType(.asciiCapable)
@@ -79,7 +81,7 @@ struct OfuqLockView: View {
 				.environment(\.layoutDirection, .leftToRight)
 				.focused($codeFocused)
 				.submitLabel(.go)
-				.onSubmit { license.activate(code: code) }
+				.onSubmit { license.activate(code: license.code) }
 
 			if let error = license.activationError {
 				Text(error)
@@ -104,7 +106,7 @@ struct OfuqLockView: View {
 				.disabled(license.isBusy)
 				.confirmationDialog("نقل الكود لهذا الجهاز؟", isPresented: $confirmTransfer, titleVisibility: .visible) {
 					Button("نقل الكود") {
-						license.activate(code: code, transfer: true)
+						license.activate(code: license.code, transfer: true)
 					}
 					Button("إلغاء", role: .cancel) {}
 				} message: {
@@ -114,7 +116,7 @@ struct OfuqLockView: View {
 
 			Button {
 				codeFocused = false
-				license.activate(code: code)
+				license.activate(code: license.code)
 			} label: {
 				Group {
 					if license.isBusy {
@@ -127,10 +129,59 @@ struct OfuqLockView: View {
 				.padding(.vertical, 12)
 			}
 			.buttonStyle(.borderedProminent)
-			.disabled(license.isBusy || code.trimmingCharacters(in: .whitespaces).isEmpty)
+			.disabled(license.isBusy || license.code.trimmingCharacters(in: .whitespaces).isEmpty)
 
 			_contactButton("ما عندك كود؟ تواصل معنا")
 			_installCode
+		}
+	}
+
+	// MARK: Waiting for the owner's approval
+
+	private var _waiting: some View {
+		VStack(spacing: 18) {
+			Image(systemName: "hourglass")
+				.font(.system(size: 56))
+				.foregroundStyle(.orange)
+
+			Text("بانتظار موافقة الإدارة")
+				.font(.title.bold())
+				.foregroundStyle(.white)
+
+			Text("كودك صحيح. أول ما توافق الإدارة على شهادتك ينفتح أفق وحده، وما تحتاج تكتب الكود مرة ثانية ولا تحذف التطبيق.")
+				.multilineTextAlignment(.center)
+				.foregroundStyle(.white.opacity(0.85))
+
+			ProgressView()
+				.tint(.white)
+
+			_contactButton("راجع الإدارة")
+
+			Button("تحقق هسه") {
+				license.check(force: true)
+			}
+			.foregroundStyle(.white)
+			.disabled(license.isBusy)
+
+			// Empty for a device activated before: its session waits, not a code.
+			if !license.code.isEmpty {
+				Button("كتابة كود ثاني") {
+					license.forgetWaitingCode()
+				}
+				.font(.footnote)
+				.foregroundStyle(.white.opacity(0.7))
+				.disabled(license.isBusy)
+			}
+
+			_installCode
+		}
+		// Asks again while this screen is up: Ofuq opens a few seconds after the approval.
+		.task {
+			while !Task.isCancelled {
+				try? await Task.sleep(nanoseconds: 20_000_000_000)
+				guard !Task.isCancelled else { return }
+				license.check(force: true)
+			}
 		}
 	}
 
