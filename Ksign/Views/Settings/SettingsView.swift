@@ -40,7 +40,10 @@ struct SettingsView: View {
                     NavigationLink(destination: AppIconView()) {
                         Label(.localized("App Icon"), systemImage: "app.badge")
                     }
-					NavigationLink(destination: AppearanceView()) {
+					NavigationLink(destination: SmartIconSettingsView()) {
+                        Label(SmartIconSettingsView.title, systemImage: "photo.on.rectangle.angled")
+                    }
+                    NavigationLink(destination: AppearanceView()) {
                         Label(.localized("Appearance"), systemImage: "paintbrush")
                     }
 				}

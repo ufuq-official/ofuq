@@ -25,12 +25,8 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "AppCell")
         tableView.register(UITableViewHeaderFooterView.self, forHeaderFooterViewReuseIdentifier: "SectionHeader")
         
-        if #available(iOS 17, *) {
-            tableView.allowsSelection = true
-        } else {
-            tableView.allowsSelection = false
-        }
-        
+        tableView.allowsSelection = true
+
         if
             let firstSource = sources.first,
             sources.count == 1,
@@ -66,7 +62,7 @@ struct SourceAppsTableRepresentableView: UIViewRepresentable {
         let sortOptionChanged = context.coordinator.sortOption != sortOption
         let sortDirectionChanged = context.coordinator.sortAscending != sortAscending
         
-        context.coordinator.sources = sources
+        if sourcesChanged { context.coordinator.sources = sources }
         context.coordinator.searchText = searchText
         context.coordinator.sortOption = sortOption
         context.coordinator.sortAscending = sortAscending
@@ -238,9 +234,13 @@ extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITabl
     
     func tableView(_ tableView: UITableView, prefetchRowsAt indexPaths: [IndexPath]) {
         let entries = indexPaths.compactMap { _entry(at: $0) }
-        IconPrefetcher.prepare(entries.compactMap { $0.app.iconURL } + entries.compactMap { $0.source.currentIconURL })
+        IconPrefetcher.prepare(entries.prefix(6).map { IconInput($0.app, $0.source) })
     }
     
+    func tableView(_ tableView: UITableView, cancelPrefetchingForRowsAt indexPaths: [IndexPath]) {
+        IconPrefetcher.cancel()
+    }
+
     /// The row at `indexPath`, or nil when there is none (the list changed meanwhile).
     private func _entry(at indexPath: IndexPath) -> (source: ASRepository, app: ASRepository.App)? {
         let rows: [(source: ASRepository, app: ASRepository.App)]?
@@ -287,20 +287,18 @@ extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITabl
     }
     
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
-        if #available(iOS 17, *) {
-            tableView.deselectRow(at: indexPath, animated: true)
-            
-            let entry: (source: ASRepository, app: ASRepository.App)
-            switch sortOption {
-            case .default: entry = _sortedApps[indexPath.row]
-            case .name: entry = _groupedAppsByNameFirstLetter[_sortedSectionTitles[indexPath.section]]?[indexPath.row] ?? _sortedApps[indexPath.row]
-            case .date: entry = _groupedAppsByDate[_sortedSectionTitles[indexPath.section]]?[indexPath.row] ?? _sortedApps[indexPath.row]
-            }
-            
-            onSelect(SourceAppsView.SourceAppRoute(source: entry.source, app: entry.app))
+        tableView.deselectRow(at: indexPath, animated: true)
+
+        let entry: (source: ASRepository, app: ASRepository.App)
+        switch sortOption {
+        case .default: entry = _sortedApps[indexPath.row]
+        case .name: entry = _groupedAppsByNameFirstLetter[_sortedSectionTitles[indexPath.section]]?[indexPath.row] ?? _sortedApps[indexPath.row]
+        case .date: entry = _groupedAppsByDate[_sortedSectionTitles[indexPath.section]]?[indexPath.row] ?? _sortedApps[indexPath.row]
         }
+
+        onSelect(SourceAppsView.SourceAppRoute(source: entry.source, app: entry.app))
     }
-    
+
     func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
         let headerView = tableView.dequeueReusableHeaderFooterView(withIdentifier: "SectionHeader")
         let title: String
@@ -363,7 +361,8 @@ extension SourceAppsTableRepresentableView { class Coordinator: NSObject, UITabl
                 }, image: UIImage(systemName: "arrow.down"))
             )
             
-            return UIMenu(children: [downloadsMenu, versionsMenu])
+            // Ofuq: the download links of the sources Ofuq manages stay private.
+            return UIMenu(children: entry.source.isManaged ? [downloadsMenu] : [downloadsMenu, versionsMenu])
         }
     }
     

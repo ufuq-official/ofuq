@@ -25,6 +25,7 @@ final class SourcesViewModel: ObservableObject {
 
 	/// False while sources are loading.
 	@Published private(set) var isFinished = true
+	private(set) var hasCompletedLoad = false
 	@Published var sources: [AltSource: ASRepository] = [:]
 	/// Why a source that is not on screen could not be loaded (its last download failed).
 	@Published private(set) var failures: [AltSource: String] = [:]
@@ -83,7 +84,7 @@ final class SourcesViewModel: ObservableObject {
 		}
 
 		// Nothing to do: every source is on screen and no refresh was asked for.
-		if !request.refresh, request.list.allSatisfy({ sources[$0] != nil }) {
+		if !request.refresh, Set(request.list) == Set(sources.keys), failures.isEmpty {
 			continuation.resume()
 			return
 		}
@@ -112,6 +113,7 @@ final class SourcesViewModel: ObservableObject {
 				}
 
 				self._isRunning = false
+				self.hasCompletedLoad = true
 				self.isFinished = true
 				let waiters = self._waiters
 				self._waiters.removeAll()
@@ -157,7 +159,6 @@ final class SourcesViewModel: ObservableObject {
 					self.sources[item.source] = repository
 					self.failures[item.source] = nil
 					Self._fillDetails(of: item.source, from: repository)
-					Self._prefetchFirstIcons(of: repository)
 				}
 			}
 		}
@@ -192,7 +193,6 @@ final class SourcesViewModel: ObservableObject {
 				self.sources[job.item.source] = repository
 				self.failures[job.item.source] = nil
 				Self._fillDetails(of: job.item.source, from: repository)
-				Self._prefetchFirstIcons(of: repository)
 			}
 		}
 	}
@@ -218,15 +218,6 @@ final class SourcesViewModel: ObservableObject {
 		if changed {
 			Storage.shared.saveContext()
 		}
-	}
-
-	/// The source's icon and the icons of its first apps (the rows on screen when it opens) are made ready,
-	/// so opening a source shows them at once.
-	@MainActor
-	private static func _prefetchFirstIcons(of repository: ASRepository) {
-		let ascending = UserDefaults.standard.object(forKey: "Feather.sortAscending") as? Bool ?? true
-		let first = ascending ? Array(repository.apps.prefix(10)) : Array(repository.apps.suffix(10).reversed())
-		IconPrefetcher.prepare([repository.currentIconURL].compactMap { $0 } + first.compactMap(\.iconURL))
 	}
 
 	/// Runs `body` for every element, at most `maxConcurrent` at a time.

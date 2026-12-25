@@ -11,9 +11,46 @@ import UserNotifications
 
 struct AppFeaturesView: View {
     @StateObject private var _optionsManager = OptionsManager.shared
+    @AppStorage(NetworkWatcher.wifiOnlyKey) private var _wifiOnly = false
+    @AppStorage(OfuqUpdates.showOnLaunchKey) private var _showUpdates = true
+    /// Ofuq: the optional Face ID lock (see OfuqAppLock).
+    @ObservedObject private var _appLock = OfuqAppLock.shared
     
     var body: some View {
         NBList(.localized("App Features")) {
+            Section {
+                // Turning it on asks for Face ID first; a refusal leaves it off.
+                Toggle(isOn: Binding(get: { _appLock.isEnabled }, set: { _appLock.setEnabled($0) })) {
+                    Label(String.localized("Lock Ofuq with %@", arguments: _appLock.methodName), systemImage: _appLock.methodSymbol)
+                }
+                .disabled(_appLock.isAuthenticating)
+                if let error = _appLock.errorText {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                }
+            } header: {
+                Text(.localized("Privacy"))
+            } footer: {
+                Text(.localized("Ofuq locks when you leave it and opens with your face, your fingerprint or the iPhone's passcode. It is hidden in the app switcher too."))
+            }
+            Section {
+                Toggle(isOn: $_wifiOnly) {
+                    Label(.localized("Download on Wi-Fi Only"), systemImage: "wifi")
+                }
+                Toggle(isOn: $_showUpdates) {
+                    Label(.localized("Show Updates When Ofuq Opens"), systemImage: "arrow.down.app")
+                }
+                NavigationLink {
+                    OfuqStorageView()
+                } label: {
+                    Label(.localized("Storage"), systemImage: "internaldrive")
+                }
+            } header: {
+                Text(.localized("Downloads"))
+            } footer: {
+                Text(.localized("With Wi-Fi only on, downloads wait on mobile data and continue by themselves on Wi-Fi."))
+            }
             Section {
                 Toggle(isOn: $_optionsManager.options.backgroundAudio) {
                     Label(.localized("Keep app running in background"), systemImage: "arrow.trianglehead.2.clockwise")

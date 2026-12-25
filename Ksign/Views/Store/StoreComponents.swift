@@ -10,37 +10,6 @@ import AltSourceKit
 import NukeUI
 import Nuke
 
-// MARK: - Icon
-struct StoreAppIcon: View {
-	let url: URL?
-	var size: CGFloat = 60
-
-	var body: some View {
-		Group {
-			if let url {
-				LazyImage(request: .icon(url, size: size)) { state in
-					if let image = state.image {
-						image.appIconStyle(size: size)
-					} else {
-						_placeholder
-					}
-				}
-				// Scrolled past before it arrived: it still finishes (slowly), so it is cached for next time.
-				.onDisappear(.lowerPriority)
-			} else {
-				_placeholder
-			}
-		}
-		.frame(width: size, height: size)
-	}
-
-	private var _placeholder: some View {
-		RoundedRectangle(cornerRadius: size * 0.2337, style: .continuous)
-			.fill(Color(uiColor: .tertiarySystemFill))
-			.frame(width: size, height: size)
-	}
-}
-
 // MARK: - Screenshot
 struct StoreScreenshot: View {
 	let url: URL
@@ -89,10 +58,7 @@ struct StoreInstallButton: View {
 
 		Group {
 			if let download {
-				StoreDownloadRing(download: download, style: style)
-					.onTapGesture {
-						_downloads.cancelDownload(download)
-					}
+				StoreDownloadControl(download: download, style: style)
 			} else if phase == .signing {
 				Group {
 					if style == .glass {
@@ -102,6 +68,10 @@ struct StoreInstallButton: View {
 					}
 				}
 				.frame(width: 30, height: 30)
+			} else if app.currentDownloadUrl == nil {
+				Image(systemName: "nosign")
+					.foregroundStyle(.secondary)
+					.accessibilityLabel(Text(String.localized("This app has no download link.")))
 			} else {
 				Button {
 					_installer.install(app)
@@ -154,10 +124,81 @@ struct StoreInstallButton: View {
 	}
 }
 
+// MARK: - Download control
+/// The ring of a download: a tap pauses or continues it (a big download keeps what it has), a long press
+/// also offers to cancel it.
+struct StoreDownloadControl: View {
+	@ObservedObject var download: Download
+	var style: StoreInstallButton.Style = .standard
+
+	var body: some View {
+		StoreDownloadRing(download: download, style: style)
+			.onTapGesture {
+				UIImpactFeedbackGenerator(style: .light).impactOccurred()
+				_toggle()
+			}
+			.contextMenu {
+				if _isStopped {
+					Button {
+						DownloadManager.shared.resumeDownload(download)
+					} label: {
+						Label(String.localized("Resume Download"), systemImage: "play.fill")
+					}
+				} else if download.state != .verifying {
+					Button {
+						DownloadManager.shared.pauseDownload(download)
+					} label: {
+						Label(String.localized("Pause Download"), systemImage: "pause.fill")
+					}
+				}
+				Button(role: .destructive) {
+					DownloadManager.shared.cancelDownload(download)
+				} label: {
+					Label(String.localized("Cancel Download"), systemImage: "xmark")
+				}
+			}
+			.accessibilityLabel(Text(download.progressText))
+			.accessibilityHint(Text(_isStopped ? String.localized("Resume Download") : String.localized("Pause Download")))
+	}
+
+	private var _isStopped: Bool {
+		switch download.state {
+		case .paused, .waitingForNetwork, .waitingForWiFi:
+			return true
+		default:
+			return false
+		}
+	}
+
+	private func _toggle() {
+		switch download.state {
+		case .paused, .waitingForNetwork, .waitingForWiFi:
+			DownloadManager.shared.resumeDownload(download)
+		case .active, .queued, .background:
+			DownloadManager.shared.pauseDownload(download)
+		case .verifying:
+			break
+		}
+	}
+}
+
 // MARK: - Download ring
 struct StoreDownloadRing: View {
 	@ObservedObject var download: Download
 	var style: StoreInstallButton.Style = .standard
+
+	private var _symbol: String {
+		if download.unpackageProgress > 0 { return "archivebox.fill" }
+		switch download.state {
+		case .active:            return "pause.fill"
+		case .queued:            return "clock"
+		case .paused:            return "play.fill"
+		case .waitingForNetwork: return "wifi.slash"
+		case .waitingForWiFi:    return "wifi"
+		case .background:        return "arrow.down"
+		case .verifying:         return "checkmark.shield.fill"
+		}
+	}
 
 	private var _tint: AnyShapeStyle {
 		if style == .glass {
@@ -177,7 +218,7 @@ struct StoreDownloadRing: View {
 				.trim(from: 0, to: progress)
 				.stroke(tint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
 				.rotationEffect(.degrees(-90))
-			Image(systemName: download.unpackageProgress > 0 ? "archivebox.fill" : "stop.fill")
+			Image(systemName: _symbol)
 				.font(.system(size: 10, weight: .bold))
 				.foregroundStyle(tint)
 		}
@@ -194,7 +235,7 @@ struct StoreAppRow: View {
 
 	var body: some View {
 		HStack(spacing: 14) {
-			StoreAppIcon(url: item.app.iconURL, size: iconSize)
+			StoreAppIcon(app: item.app, source: item.source, isGame: item.isGame, size: iconSize)
 
 			VStack(alignment: .leading, spacing: 3) {
 				Text(item.name)
@@ -219,8 +260,10 @@ struct StoreAppRow: View {
 struct StoreFeatureCard: View {
 	let item: StoreApp
 	var height: CGFloat = 440
+	var editorialTitle: String?
 
 	private var _badge: String {
+		if let editorialTitle { return editorialTitle }
 		if item.isFeatured {
 			return .localized("Featured")
 		}
@@ -262,12 +305,12 @@ struct StoreFeatureCard: View {
 				endPoint: .bottomTrailing
 			)
 
-			StoreAppIcon(url: item.app.iconURL, size: 280)
+			StoreAppIcon(app: item.app, source: item.source, isGame: item.isGame, size: 280)
 				.blur(radius: 60)
 				.opacity(0.5)
 
 			if shots.isEmpty {
-				StoreAppIcon(url: item.app.iconURL, size: 150)
+				StoreAppIcon(app: item.app, source: item.source, isGame: item.isGame, size: 150)
 					.rotationEffect(.degrees(-8))
 					.shadow(color: .black.opacity(0.45), radius: 22, x: 0, y: 14)
 					.offset(y: -height * 0.17)
@@ -305,7 +348,7 @@ struct StoreFeatureCard: View {
 			.frame(maxWidth: .infinity, alignment: .leading)
 
 			HStack(spacing: 12) {
-				StoreAppIcon(url: item.app.iconURL, size: 46)
+				StoreAppIcon(app: item.app, source: item.source, isGame: item.isGame, size: 46)
 
 				VStack(alignment: .leading, spacing: 2) {
 					Text(item.name)
@@ -349,7 +392,7 @@ struct StoreCategoryTile: View {
 		.overlay(alignment: .bottomTrailing) {
 			Group {
 				if let lead {
-					StoreAppIcon(url: lead.app.iconURL, size: 62)
+					StoreAppIcon(app: lead.app, source: lead.source, isGame: lead.isGame, size: 62)
 				} else {
 					Image(systemName: collection.symbol)
 						.font(.system(size: 40, weight: .bold))
@@ -401,6 +444,31 @@ struct StoreSectionHeader: View {
 	}
 }
 
+struct StoreLoadState: View {
+	@ObservedObject private var model = SourcesViewModel.shared
+	@ObservedObject private var catalog = StoreCatalog.shared
+	let retry: () async -> Void
+
+	var body: some View {
+		VStack(spacing: 12) {
+			if model.hasCompletedLoad, model.isFinished, catalog.compiledSourceCount == model.sources.count {
+				if model.failures.isEmpty {
+					Text(String.localized("No downloadable apps are available."))
+				} else {
+					Text(String.localized("The catalog could not be loaded. Check your connection and try again."))
+				}
+				Button(String.localized("Try Again")) { Task { await retry() } }
+					.buttonStyle(.borderedProminent)
+			} else {
+				ProgressView()
+				Text(String.localized("Loading apps… Pull down to try again."))
+			}
+		}
+		.multilineTextAlignment(.center)
+		.frame(maxWidth: .infinity)
+	}
+}
+
 // MARK: - Empty state
 struct StoreEmptyState: View {
 	let symbol: String
@@ -427,21 +495,30 @@ struct StoreEmptyState: View {
 // MARK: - Account menu
 /// The screens that used to be tabs, now opened from the account button of the store.
 enum StoreDestination: String, Identifiable, CaseIterable {
+	/// Ofuq: the subscription and the health of the certificates (see StoreAccountView).
+	case account
+	/// Ofuq: the apps with a heart (see OfuqFavorites).
+	case favorites
 	case library
 	case downloads
 	case files
 	case certificates
 	case settings
-	/// Its own tab now; only opened from the "Add Source" button of an empty store.
+	/// Personal sources are managed from the account menu.
 	case sources
+	/// Ofuq: ask the owner for an app that isn't in the store (see OfuqRequests).
+	case request
 
 	var id: String { rawValue }
 
-	/// What the account menu lists.
-	static let menuItems: [StoreDestination] = [.library, .downloads, .files, .certificates, .settings]
+	/// What the account menu lists, under the subscription and the updates.
+	static let menuItems: [StoreDestination] = [.sources, .library, .downloads, .files, .certificates, .settings]
 
 	var tab: TabEnum {
 		switch self {
+		case .account:      return .settings
+		case .request:      return .settings
+		case .favorites:    return .library
 		case .library:      return .library
 		case .sources:      return .sources
 		case .downloads:    return .downloader
@@ -454,14 +531,50 @@ enum StoreDestination: String, Identifiable, CaseIterable {
 
 struct StoreAccountButton: View {
 	@Binding var destination: StoreDestination?
+	@ObservedObject private var _updates = OfuqUpdates.shared
+	@ObservedObject private var _license = OfuqLicense.shared
+	@ObservedObject private var _health = OfuqCertificateHealth.shared
+	@ObservedObject private var _favorites = OfuqFavorites.shared
+	@ObservedObject private var _messages = OfuqMessages.shared
 
 	var body: some View {
 		Menu {
-			ForEach(StoreDestination.menuItems) { item in
+			Section {
 				Button {
-					destination = item
+					destination = .account
 				} label: {
-					Label(item.tab.title, systemImage: item.tab.icon)
+					Label(_accountTitle, systemImage: _health.needsAttention ? "exclamationmark.triangle" : "person.crop.circle")
+				}
+				Button {
+					_updates.isPresentingWindow = true
+				} label: {
+					Label(_updatesTitle, systemImage: "arrow.down.app")
+				}
+				Button {
+					destination = .favorites
+				} label: {
+					Label(_favoritesTitle, systemImage: "heart")
+				}
+			}
+			Section {
+				Button {
+					_messages.isPresentingInbox = true
+				} label: {
+					Label(_messagesTitle, systemImage: _messages.unseen.isEmpty ? "envelope" : "envelope.badge")
+				}
+				Button {
+					destination = .request
+				} label: {
+					Label(String.localized("Request an App"), systemImage: "plus.bubble")
+				}
+			}
+			Section {
+				ForEach(StoreDestination.menuItems) { item in
+					Button {
+						destination = item
+					} label: {
+						Label(item.tab.title, systemImage: item.tab.icon)
+					}
 				}
 			}
 		} label: {
@@ -469,8 +582,58 @@ struct StoreAccountButton: View {
 				.font(.system(size: 28))
 				.symbolRenderingMode(.hierarchical)
 				.foregroundStyle(.tint)
+				.overlay(alignment: .topTrailing) {
+					if _badgeCount > 0 {
+						Text(_badgeCount > 9 ? "9+" : "\(_badgeCount)")
+							.font(.system(size: 11, weight: .bold))
+							.foregroundStyle(.white)
+							.padding(.horizontal, 5)
+							.frame(minWidth: 18, minHeight: 18)
+							.background(Color.red, in: Capsule())
+							.offset(x: 6, y: -4)
+							.accessibilityHidden(true)
+					}
+				}
 				.accessibilityLabel(Text(String.localized("Account")))
+				.accessibilityValue(Text(_badgeCount > 0 ? _updatesTitle : ""))
 		}
+	}
+
+	/// Updates and unread messages, plus one when the subscription or a certificate needs attention.
+	private var _badgeCount: Int {
+		_updates.available.count
+			+ _messages.unseen.count
+			+ (_health.needsAttention || _license.endsSoon ? 1 : 0)
+	}
+
+	private var _messagesTitle: String {
+		let count = _messages.unseen.count
+		return count == 0
+			? .localized("Messages")
+			: .localized("Messages (%@ New)", arguments: String(count))
+	}
+
+	private var _accountTitle: String {
+		if let days = _license.daysLeft {
+			return days <= 0
+				? .localized("Subscription Ended")
+				: .localized("Subscription: %@ Days Left", arguments: String(days))
+		}
+		return .localized("My Subscription")
+	}
+
+	private var _favoritesTitle: String {
+		let count = _favorites.newKeys.count
+		return count == 0
+			? .localized("Favorites")
+			: .localized("Favorites (%@ New)", arguments: String(count))
+	}
+
+	private var _updatesTitle: String {
+		let count = _updates.available.count
+		return count == 0
+			? .localized("Updates")
+			: .localized("Updates (%@)", arguments: String(count))
 	}
 }
 
@@ -478,9 +641,19 @@ extension View {
 	/// Presents the screen picked in the account menu.
 	func storeDestinationSheet(_ destination: Binding<StoreDestination?>) -> some View {
 		sheet(item: destination) { item in
-			TabEnum.view(for: item.tab)
-				.environment(\.managedObjectContext, Storage.shared.context)
-				.presentationDragIndicator(.visible)
+			Group {
+				if item == .account {
+					StoreAccountView()
+				} else if item == .favorites {
+					StoreFavoritesView()
+				} else if item == .request {
+					StoreRequestView()
+				} else {
+					TabEnum.view(for: item.tab)
+				}
+			}
+			.environment(\.managedObjectContext, Storage.shared.context)
+			.presentationDragIndicator(.visible)
 		}
 	}
 }

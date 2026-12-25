@@ -39,6 +39,8 @@ enum StoreSearch {
 				scalars.append(Unicode.Scalar(UInt32(0x064A))!) // yeh
 			case 0x06A9:
 				scalars.append(Unicode.Scalar(UInt32(0x0643))!) // kaf
+			case 0x0660...0x0669, 0x06F0...0x06F9:
+				scalars.append(Unicode.Scalar(0x30 + (scalar.value & 0x0F))!)
 			case 0x0640, 0x064B...0x065F, 0x0670:
 				continue // tatweel and short vowels
 			default:
@@ -61,11 +63,12 @@ enum StoreSearch {
 		while
 			let last = name.last, last == ")" || last == "]",
 			let open = name.lastIndex(where: { $0 == "(" || $0 == "[" }),
-			!name[open...].contains(where: \.isLetter)
+			!name[open...].contains(where: \.isLetter),
+			name[open...].filter(\.isNumber).count >= 8
 		{
 			name = String(name[..<open]).trimmingCharacters(in: .whitespacesAndNewlines)
 		}
-		return words(name).joined(separator: " ")
+		return words(name.replacingOccurrences(of: "+", with: " plus ")).joined(separator: " ")
 	}
 
 	// MARK: Apps
@@ -77,6 +80,9 @@ enum StoreSearch {
 		/// The words of the name, joined: "instagramrocket".
 		let compactName: String
 		let nameWords: [String]
+		fileprivate let alternateNames: [[String]]
+		fileprivate let version: String
+		fileprivate let phoneticName: PhoneticName?
 		let developerWords: [String]
 		let subtitleWords: [String]
 		let categoryWords: [String]
@@ -90,6 +96,15 @@ enum StoreSearch {
 			self.nameWords = nameWords
 			self.name = nameWords.joined(separator: " ")
 			self.compactName = nameWords.joined()
+			let family = StoreRanking.family(for: app)
+			let titles = app.alternateNames + (family?.names ?? [])
+			var seen: Set<[String]> = [nameWords]
+			self.alternateNames = titles.compactMap { title in
+				let words = StoreSearch.words(StoreSearch.fold(title))
+				return !words.isEmpty && seen.insert(words).inserted ? words : nil
+			}
+			self.version = StoreSearch.fold(app.currentVersion ?? "")
+			self.phoneticName = PhoneticName(nameWords)
 			self.developerWords = StoreSearch.words(StoreSearch.fold(app.developer ?? ""))
 			self.subtitleWords = StoreSearch.words(StoreSearch.fold(app.subtitle ?? ""))
 			self.categoryWords = categories.flatMap { StoreSearch.words(StoreSearch.fold($0)) }
@@ -117,8 +132,11 @@ enum StoreSearch {
 			}
 		}
 
-		/// The query as typed, then its English forms when it is an Arabic spelling of a known name.
+		/// The query as typed, followed by recognized spellings in the other script.
 		fileprivate let forms: [Form]
+		fileprivate let version: String?
+		fileprivate let titleForms: [Form]
+		fileprivate let phoneticName: PhoneticName?
 		/// Set when the query looks like a bundle ID ("com.supercell"), which is then searched too.
 		fileprivate let bundleID: String?
 
@@ -128,11 +146,24 @@ enum StoreSearch {
 			let words = StoreSearch.words(folded)
 			guard !words.isEmpty else { return nil }
 
-			var forms = [Form(words: words)]
-			for alias in StoreSearch._aliases(for: words) where !forms.contains(where: { $0.words == alias }) {
-				forms.append(Form(words: alias))
+			func forms(for words: [String]) -> [Form] {
+				var seen = Set<[String]>()
+				return ([words] + StoreSearch._aliases(for: words)).compactMap {
+					seen.insert($0).inserted ? Form(words: $0) : nil
+				}
 			}
-			self.forms = forms
+			self.forms = forms(for: words)
+			let parts = folded.split(whereSeparator: \.isWhitespace)
+			let suffix = parts.last.map(String.init) ?? ""
+			let numbers = suffix.split(separator: ".", omittingEmptySubsequences: false)
+			if parts.count > 1, numbers.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) {
+				self.version = suffix
+				self.titleForms = forms(for: StoreSearch.words(parts.dropLast().joined(separator: " ")))
+			} else {
+				self.version = nil
+				self.titleForms = []
+			}
+			self.phoneticName = PhoneticName(words)
 			self.bundleID = folded.contains(".") && !folded.contains(" ") ? folded : nil
 		}
 	}
@@ -144,17 +175,34 @@ enum StoreSearch {
 			best = max(best, _score(form, app))
 			if best >= 1000 { break }
 		}
+		if let version = query.version, app.version == version || app.version.hasPrefix(version + ".") {
+			for form in query.titleForms where !form.words.isEmpty {
+				let title = _titleScore(form, app)
+				if title > 0 { best = max(best, title - 1) }
+			}
+		}
+		if let typed = query.phoneticName, let title = app.phoneticName, typed.matches(title) {
+			best = max(best, 400)
+		}
 		if best == 0, let bundleID = query.bundleID, app.bundleID.contains(bundleID) {
 			best = 100
 		}
 		return best
 	}
 
-	private static func _score(_ query: Query.Form, _ app: Fields) -> Int {
+	private static func _titleScore(_ query: Query.Form, _ app: Fields) -> Int {
 		if app.name == query.text { return 1000 }
 		if app.name.hasPrefix(query.text) { return 900 }
+		if app.alternateNames.contains(query.words) { return 850 }
 		if _allFound(query.words, in: [app.nameWords]) { return 700 }
+		if app.alternateNames.contains(where: { _allFound(query.words, in: [$0]) }) { return 620 }
 		if query.compact.count >= 3, app.compactName.contains(query.compact) { return 500 }
+		return 0
+	}
+
+	private static func _score(_ query: Query.Form, _ app: Fields) -> Int {
+		let title = _titleScore(query, app)
+		if title > 0 { return title }
 		if _allFound(query.words, in: [app.developerWords]) { return 300 }
 		if query.words.count > 1, _allFound(query.words, in: [app.nameWords, app.developerWords, app.subtitleWords]) {
 			return 250
@@ -181,6 +229,53 @@ enum StoreSearch {
 		word.count >= 4 && queryWord.count == word.count + 1 && queryWord.hasPrefix(word)
 	}
 
+	/// Compare pronunciations across scripts only. A full consonant sequence of at least
+	/// three letters avoids matching unrelated short titles; real names and aliases rank higher.
+	fileprivate struct PhoneticName: Sendable {
+		let arabic: Bool
+		let key: String
+
+		init?(_ words: [String]) {
+			let text = words.joined()
+			let arabic = text.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) }
+			guard !text.isEmpty else { return nil }
+			var roman = ""
+			for letter in text {
+				if let value = Self.arabicLetters[letter] { roman += value }
+				else if letter.isASCII && (letter.isLetter || letter.isNumber) { roman.append(letter) }
+				else { return nil }
+			}
+			for (from, to) in [("ph", "f"), ("sh", "š"), ("ch", "č"), ("kh", "ḫ"),
+			                   ("gh", "ġ"), ("th", "ṯ"), ("dh", "ḏ"), ("ck", "k")] {
+				roman = roman.replacingOccurrences(of: from, with: to)
+			}
+			var key = ""
+			for letter in roman where !"aeiouyw".contains(letter) {
+				let consonant: Character
+				switch letter {
+				case "p": consonant = "b"
+				case "v": consonant = "f"
+				case "c", "q": consonant = "k"
+				default: consonant = letter
+				}
+				if key.last != consonant { key.append(consonant) }
+			}
+			guard key.filter(\.isLetter).count >= 3 else { return nil }
+			self.arabic = arabic
+			self.key = key
+		}
+
+		func matches(_ other: Self) -> Bool { arabic != other.arabic && key == other.key }
+
+		private static let arabicLetters: [Character: String] = [
+			"ا":"a", "ء":"", "ؤ":"w", "ئ":"y", "ب":"b", "پ":"p", "ت":"t", "ث":"th",
+			"ج":"j", "چ":"ch", "ح":"h", "خ":"kh", "د":"d", "ذ":"dh", "ر":"r", "ز":"z",
+			"س":"s", "ش":"sh", "ص":"s", "ض":"d", "ط":"t", "ظ":"z", "ع":"", "غ":"gh",
+			"ف":"f", "ڤ":"v", "ق":"q", "ك":"k", "گ":"g", "ل":"l", "م":"m", "ن":"n",
+			"ه":"h", "و":"w", "ي":"y"
+		]
+	}
+
 	// MARK: Ranking
 
 	/// The items that match `query`, best first; equal ones keep the order of `items`.
@@ -203,42 +298,42 @@ enum StoreSearch {
 
 	// MARK: Names
 
-	/// The English forms of an Arabic query: the whole query when it is a known spelling, otherwise each
-	/// known word replaced ("كلاش رويال" → "clash royale"), and while typing a single word of three letters
-	/// or more, the names it starts ("يوتي" → "youtube").
+	/// Look up either spelling. In mixed queries translate the known phrases into one script at a time.
 	private static func _aliases(for words: [String]) -> [[String]] {
-		guard words.contains(where: { $0.unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } }) else {
-			return []
-		}
 		let text = words.joined(separator: " ")
+		if let names = _aliasTable[text] { return names }
+		if words.count == 1 {
+			guard text.count >= 3 else { return [] }
+			return _spellings.filter { !$0.contains(" ") && $0.hasPrefix(text) }.flatMap { _aliasTable[$0] ?? [] }
+		}
 		var result: [[String]] = []
-
-		if let names = _aliasTable[text] {
-			result += names
-		} else if words.count > 1 {
-			var replaced: [String] = []
-			var changed = false
-			for word in words {
-				if let name = _aliasTable[word]?.first {
-					replaced += name
-					changed = true
-				} else {
-					replaced.append(word)
+		for toArabic in [false, true] {
+			var converted: [String] = []
+			var index = 0
+			while index < words.count {
+				var end = min(index + _maxAliasWords, words.count)
+				while end > index {
+					let phrase = words[index..<end].joined(separator: " ")
+					if let alias = _aliasTable[phrase]?.first(where: { spelling in
+						spelling[0].unicodeScalars.contains { (0x0600...0x06FF).contains($0.value) } == toArabic
+					}) {
+						converted.append(contentsOf: alias)
+						break
+					}
+					end -= 1
 				}
+				if end == index { converted.append(words[index]); end += 1 }
+				index = end
 			}
-			if changed {
-				result.append(replaced)
-			}
-		} else if text.count >= 3 {
-			for (spelling, names) in _aliasTable where spelling.hasPrefix(text) && !spelling.contains(" ") {
-				result += names
-				if result.count >= 4 { break }
-			}
+			if converted != words { result.append(converted) }
 		}
 		return result
 	}
 
-	/// Arabic spellings (folded) → the words of the names they stand for.
+	private static let _maxAliasWords = _aliasTable.keys.map { $0.split(separator: " ").count }.max() ?? 1
+	private static let _spellings = _aliasTable.keys.sorted()
+
+	/// A spelling can be used in either direction, including compound names.
 	private static let _aliasTable: [String: [[String]]] = {
 		let spellings: [(String, [String])] = [
 			("كلاش", ["clash"]), ("كلاش اوف كلانس", ["clash of clans"]), ("كلاش اوف كلانز", ["clash of clans"]),
@@ -268,12 +363,21 @@ enum StoreSearch {
 			("كاب كات", ["capcut"]), ("كابكات", ["capcut"]), ("لايت روم", ["lightroom"]),
 			("بيكس ارت", ["picsart"]), ("بيكسارت", ["picsart"]),
 			("شات جي بي تي", ["chatgpt"]), ("جات جي بي تي", ["chatgpt"]),
+			("سينمانا", ["cinemana"]), ("سينمانه", ["cinemana"]), ("اكس", ["x"]),
+			("أفق", ["ofuq", "ufuq"]), ("كي ساين", ["ksign", "k sign"]),
+			("إي ساين", ["esign", "e sign"]), ("بلس", ["plus"]),
 			("دلتا", ["delta"]), ("محاكي", ["emulator"]),
 		]
 		var table: [String: [[String]]] = [:]
 		for (spelling, names) in spellings {
 			let key = StoreSearch.words(StoreSearch.fold(spelling)).joined(separator: " ")
-			table[key, default: []] += names.map { StoreSearch.words(StoreSearch.fold($0)) }
+			let arabic = StoreSearch.words(key)
+			for name in names {
+				let english = StoreSearch.words(StoreSearch.fold(name))
+				let englishKey = english.joined(separator: " ")
+				if !table[key, default: []].contains(english) { table[key, default: []].append(english) }
+				if !table[englishKey, default: []].contains(arabic) { table[englishKey, default: []].append(arabic) }
+			}
 		}
 		return table
 	}()

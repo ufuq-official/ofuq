@@ -21,44 +21,95 @@ struct FeatherApp: App {
     @StateObject var extractManager = ExtractManager.shared
 	@StateObject var logsManager = LogsManager.shared
 	@StateObject var license = OfuqLicense.shared
+	/// Ofuq: the optional Face ID lock (Settings > App Features).
+	@StateObject private var appLock = OfuqAppLock.shared
 	let storage = Storage.shared
+	@StateObject private var versionGate = OfuqVersionGate()
+	@Environment(\.scenePhase) private var scenePhase
+	@State private var pendingURL: URL?
 
 	var body: some Scene {
 		WindowGroup {
 			ZStack {
-			VStack {
-                ExtractHeaderView(extractManager: extractManager)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-				DownloadHeaderView(downloadManager: downloadManager)
-					.transition(.move(edge: .top).combined(with: .opacity))
-				VariedTabbarView()
-					.environment(\.managedObjectContext, storage.context)
-					.onOpenURL(perform: _handleURL)
-					.transition(.move(edge: .top).combined(with: .opacity))
-			}
-			.animation(.smooth, value: downloadManager.manualDownloads.description)
-            .animation(.smooth, value: extractManager.extractItems.description)
-			.onReceive(accentColorManager.objectWillChange) { _ in
-				accentColorManager.updateGlobalTintColor()
-			}
-			.onAppear {
-				accentColorManager.updateGlobalTintColor()
-				if logsManager.isCapturing { logsManager.startCapture() }
+				Group {
+					// Ofuq: a release below the minimum set on ofuq-store.com only shows the update screen.
+					if let version = versionGate.required {
+						OfuqUpdateRequiredView(version: version, gate: versionGate)
+					} else if !versionGate.checked {
+						ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+					} else {
+						VStack {
+							ExtractHeaderView(extractManager: extractManager)
+								.transition(.move(edge: .top).combined(with: .opacity))
+							DownloadHeaderView(downloadManager: downloadManager)
+								.transition(.move(edge: .top).combined(with: .opacity))
+							VariedTabbarView()
+								.environment(\.managedObjectContext, storage.context)
+								.transition(.move(edge: .top).combined(with: .opacity))
+						}
+						.animation(.smooth, value: downloadManager.manualDownloads.description)
+						.animation(.smooth, value: extractManager.extractItems.description)
+						.onAppear(perform: _handlePendingURL)
+					}
+				}
+				.onReceive(accentColorManager.objectWillChange) { _ in
+					accentColorManager.updateGlobalTintColor()
+				}
+				.onAppear {
+					accentColorManager.updateGlobalTintColor()
+					if logsManager.isCapturing { logsManager.startCapture() }
 					_applyInterfaceStyle()
-			}
+				}
 
 				// Ofuq 2: activation code first, then the app only while the site allows this device (OfuqLicense).
-				if license.state != .allowed {
+				if versionGate.required == nil, license.state != .allowed {
 					OfuqLockView(license: license)
 						.transition(.opacity)
 						.zIndex(1)
 				}
+
+				// Ofuq: the Face ID lock, and a cover in the app switcher while it is on (OfuqAppLock).
+				if appLock.isLocked || (appLock.isEnabled && scenePhase != .active) {
+					OfuqAppLockView(lock: appLock)
+						.transition(.opacity)
+						.zIndex(2)
+				}
 			}
+			.task(id: scenePhase) {
+				guard scenePhase == .active else { return }
+				appLock.unlockAutomatically()
+				await versionGate.monitor()
+			}
+			.onChange(of: scenePhase) { phase in
+				if phase == .background { appLock.lockIfEnabled() }
+			}
+			// A link or a file opened from outside waits until the app is open: not behind the update
+			// screen or the activation screen.
+			.onOpenURL { url in
+				guard versionGate.required == nil else { return }
+				pendingURL = url
+				_handlePendingURL()
+			}
+			.onChange(of: versionGate.required) { version in
+				if version != nil { pendingURL = nil }
+			}
+			.onChange(of: license.state) { _ in _handlePendingURL() }
 			.onAppear { license.check(force: true) }
 			.onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
 				license.check()
 			}
 		}
+	}
+
+	private func _handlePendingURL() {
+		guard
+			let url = pendingURL,
+			versionGate.checked,
+			versionGate.required == nil,
+			license.state == .allowed
+		else { return }
+		pendingURL = nil
+		_handleURL(url)
 	}
 	
 	/// Applies the appearance picked in Settings (dark by default, like the store design) when the app opens.
@@ -75,6 +126,7 @@ struct FeatherApp: App {
 	}
 
 	private func _handleURL(_ url: URL) {
+		guard versionGate.checked, versionGate.required == nil else { return }
 		// Ofuq only registers "ofuq://", so it never competes with the original Ksign for "ksign://" links
 		// when both apps are installed. A "ksign://" link that still reaches Ofuq is handled the same way.
 		if url.scheme == "ofuq" || url.scheme == "ksign" {
@@ -117,7 +169,10 @@ struct FeatherApp: App {
 		UIAlertController.showAlertWithCancel(
 			title: title,
 			message: host,
-			actions: [UIAlertAction(title: .localized("Continue"), style: .default) { _ in action() }]
+			actions: [UIAlertAction(title: .localized("Continue"), style: .default) { _ in
+					guard versionGate.checked, versionGate.required == nil else { return }
+					action()
+				}]
 		)
 	}
 
@@ -139,6 +194,7 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         _removeRetiredBuiltInSources()
         // Ofuq: every launch, not only the first one: a built-in source that could not be added
         // before (slow network, server down) is added now. The ones the user removed stay removed.
+        Storage.shared.migrateCertificatePasswords()
         _initializeBuiltInSources()
         // Ofuq: sources added or removed on GitHub (sources/ folder of the repository).
         RemoteSources.sync()
@@ -148,6 +204,29 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         _copyServerCertificates()
         _addDefaultCertificates()
 
+        // Ofuq: notifications on the device (ready to install, updates, subscription, certificate),
+        // the background check for new versions, and downloads that finish while Ofuq is closed.
+        OfuqNotifications.setUp()
+        OfuqBackgroundRefresh.register()
+        OfuqDownloadActivity.cleanUp()
+        DownloadManager.shared.restorePausedDownloads()
+        _ = OfuqUpdates.shared
+        _ = OfuqFavorites.shared
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            OfuqBackgroundRefresh.schedule()
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            OfuqCertificateHealth.shared.checkRevocation()
+        }
+
 #if SERVER
         // fallback just in case xd
         _downloadSSLCertificates()
@@ -155,6 +234,19 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
     
+    /// Ofuq: iOS finished (or gave up on) downloads that went on while Ofuq was closed, see BackgroundTransfer.
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        guard identifier == BackgroundTransfer.identifier else {
+            completionHandler()
+            return
+        }
+        BackgroundTransfer.shared.reconnect(completionHandler: completionHandler)
+    }
+
     private func _initializeBuiltInSources() {
         Storage.shared.addBuiltInSources()
     }

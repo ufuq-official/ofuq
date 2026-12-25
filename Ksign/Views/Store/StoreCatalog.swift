@@ -3,7 +3,7 @@
 //  Ofuq
 //
 //  Collects the apps of every added source into one catalog for the store screens
-//  (Today, Apps, Games and Search): one entry per app, newest first, sorted into
+//  (Today, Apps, Games and Search): one row per source entry, newest first, sorted into
 //  app and game categories.
 //
 
@@ -12,15 +12,17 @@ import Combine
 import AltSourceKit
 
 // MARK: - StoreApp
-/// One app from one source, as shown in the store.
-struct StoreApp: Identifiable, Hashable {
+/// Each source occurrence has its own immutable row. The catalog and its category
+/// and ranking lists share this object rather than copying all metadata into each list.
+final class StoreApp: Identifiable, Hashable, Sendable {
 	let source: ASRepository
 	let app: ASRepository.App
+	let id: String
 	/// Shown in the Games tab instead of the Apps tab.
 	let isGame: Bool
 	/// Every category the app belongs to, the main one first.
 	let categories: [StoreCategory]
-	var isFeatured: Bool
+	let isFeatured: Bool
 	/// What the search looks at (see StoreSearch). Built once, off the main thread.
 	let search: StoreSearch.Fields
 	/// The name without version numbers and copy words (see StoreRanking.baseName).
@@ -31,11 +33,13 @@ struct StoreApp: Identifiable, Hashable {
 	init(
 		source: ASRepository,
 		app: ASRepository.App,
+		rowID: String,
 		isFeatured: Bool,
 		classification: (isGame: Bool, categories: [StoreCategory])? = nil
 	) {
 		self.source = source
 		self.app = app
+		self.id = rowID
 		self.isFeatured = isFeatured
 		let classification = classification ?? StoreCategory.classify(app)
 		self.isGame = classification.isGame
@@ -50,7 +54,6 @@ struct StoreApp: Identifiable, Hashable {
 		self.family = StoreRanking.familyKey(bundleID: app.id, base: baseName)
 	}
 
-	var id: String { app.currentUniqueId }
 	var name: String { app.currentName }
 	var date: Date? { app.currentDate?.date }
 	var downloads: Int? { app.downloads }
@@ -346,6 +349,9 @@ enum StoreCategory: String, CaseIterable, Identifiable, Hashable {
 
 	/// Category names that sources can use.
 	private static let _sourceCategories: [String: StoreCategory] = [
+		"تواصل": .social, "ترفيه": .entertainment, "أدوات": .utilities,
+		"دراسة-وذكاء-اصطناعي": .research,
+		"ألعاب-محاكيات": .emulators, "العاب-محاكيات": .emulators,
 		"social": .social, "social-networking": .social, "communication": .social,
 		"messaging": .social, "chat": .social,
 		"entertainment": .entertainment, "music": .entertainment, "video": .entertainment,
@@ -374,7 +380,7 @@ enum StoreCategory: String, CaseIterable, Identifiable, Hashable {
 	]
 
 	/// Source categories that only say "game".
-	private static let _gameWords: Set<String> = ["games", "game", "gaming"]
+	private static let _gameWords: Set<String> = ["games", "game", "gaming", "ألعاب", "العاب"]
 
 	/// Words that make an app a game when the source does not say so.
 	private static let _gameHints = Keywords(
@@ -488,6 +494,8 @@ enum StoreCollection: Hashable, Identifiable {
 	case topGames
 	case newest
 	case suggested
+	/// Ofuq: what subscribers downloaded most in the last 7 days (see StoreTopWeek).
+	case weekTop
 	case category(StoreCategory)
 
 	var id: String {
@@ -496,6 +504,7 @@ enum StoreCollection: Hashable, Identifiable {
 		case .topGames:               return "topGames"
 		case .newest:                 return "newest"
 		case .suggested:              return "suggested"
+		case .weekTop:                return "weekTop"
 		case .category(let category): return "category.\(category.rawValue)"
 		}
 	}
@@ -513,6 +522,8 @@ enum StoreCollection: Hashable, Identifiable {
 			return .localized("Newest")
 		case .suggested:
 			return .localized("Suggested")
+		case .weekTop:
+			return .localized("Most Downloaded This Week")
 		case .category(let category):
 			return category.browseTitle
 		}
@@ -524,6 +535,7 @@ enum StoreCollection: Hashable, Identifiable {
 		case .topGames:               return "trophy.fill"
 		case .newest:                 return "sparkles"
 		case .suggested:              return "hand.thumbsup.fill"
+		case .weekTop:                return "flame.fill"
 		case .category(let category): return category.symbol
 		}
 	}
@@ -538,6 +550,8 @@ enum StoreCollection: Hashable, Identifiable {
 			return [Color(red: 0.36, green: 0.80, blue: 0.95), Color(red: 0.16, green: 0.42, blue: 0.85)]
 		case .suggested:
 			return [Color(red: 0.95, green: 0.45, blue: 0.55), Color(red: 0.60, green: 0.18, blue: 0.45)]
+		case .weekTop:
+			return [Color(red: 1.00, green: 0.58, blue: 0.24), Color(red: 0.86, green: 0.22, blue: 0.16)]
 		case .category(let category):
 			return category.colors
 		}
@@ -551,6 +565,7 @@ final class StoreCatalog: ObservableObject {
 	/// Every app, newest first.
 	@Published private(set) var apps: [StoreApp] = []
 
+	private(set) var compiledSourceCount = 0
 	private(set) var games: [StoreApp] = []
 	private(set) var nonGames: [StoreApp] = []
 	private(set) var featured: [StoreApp] = []
@@ -563,7 +578,7 @@ final class StoreCatalog: ObservableObject {
 	private(set) var topGames: [StoreApp] = []
 	/// Every app of each category, newest first (the category filter of the Apps and Games tabs).
 	private(set) var byCategory: [StoreCategory: [StoreApp]] = [:]
-	/// The Browse lists of the Search tab: one entry per app, well-known apps first (see StoreRanking).
+	/// Browse uses the same rows as the store. Ranking only changes their order.
 	private(set) var browseByCategory: [StoreCategory: [StoreApp]] = [:]
 
 	private var _cancellable: AnyCancellable?
@@ -575,7 +590,7 @@ final class StoreCatalog: ObservableObject {
 	private let _generationLock = NSLock()
 	private var _latestGeneration = 0
 	/// Main queue only.
-	private var _appliedGeneration = 0
+	private(set) var revision = 0
 	/// Categories of every app already classified, reused by the next rebuilds (only used on `_rebuildQueue`).
 	private static var _classifications: [String: (isGame: Bool, categories: [StoreCategory])] = [:]
 
@@ -618,6 +633,7 @@ final class StoreCatalog: ObservableObject {
 		case .topGames:               return topGames
 		case .newest:                 return apps
 		case .suggested:              return suggestions
+		case .weekTop:                return StoreTopWeek.shared.items
 		case .category(let category): return browseByCategory[category] ?? []
 		}
 	}
@@ -664,7 +680,10 @@ final class StoreCatalog: ObservableObject {
 
 	private func _rebuild(from sources: [AltSource: ASRepository]) {
 		// `ASRepository` is a value type, so the heavy work can safely leave the main thread.
-		let repositories = Array(sources.values)
+		let repositories: [ASRepository] = sources.compactMap { source, repository in
+			guard !source.isDeleted, source.managedObjectContext != nil else { return nil }
+			return source.presentation(of: repository)
+		}
 
 		_generationLock.lock()
 		_latestGeneration += 1
@@ -679,8 +698,9 @@ final class StoreCatalog: ObservableObject {
 			let result = Self._computeCatalog(from: repositories)
 
 			DispatchQueue.main.async {
-				guard generation > self._appliedGeneration else { return }
-				self._appliedGeneration = generation
+				guard generation > self.revision else { return }
+				self.revision = generation
+				self.compiledSourceCount = repositories.count
 				self.games = result.games
 				self.nonGames = result.nonGames
 				self.featured = result.featured
@@ -693,34 +713,8 @@ final class StoreCatalog: ObservableObject {
 				self.browseByCategory = result.browseByCategory
 				// Last: `apps` is the published value the screens observe.
 				self.apps = result.apps
-				self._prefetchFirstIcons()
 			}
 		}
-	}
-
-	/// The icons the Today, Apps and Games tabs show first are fetched ahead, so they are there when the
-	/// tab opens. Only the first ones: the sources have tens of thousands of apps.
-	private func _prefetchFirstIcons() {
-		// The rows on screen when Apps or Games opens, and the Today tab's top lists: ready to show at once.
-		let firstRows: [ArraySlice<StoreApp>] = [
-			nonGames.prefix(12),
-			games.prefix(12),
-			topApps.prefix(4),
-			topGames.prefix(4),
-		]
-		IconPrefetcher.prepare(firstRows.joined().compactMap(\.app.iconURL))
-
-		let lists: [ArraySlice<StoreApp>] = [
-			todayStories[...],
-			topApps.prefix(24),
-			topGames.prefix(24),
-			nonGames.prefix(24),
-			games.prefix(24),
-			suggestions.prefix(12),
-		]
-		var seen = Set<URL>()
-		let urls = lists.joined().compactMap(\.app.iconURL).filter { seen.insert($0).inserted }
-		IconPrefetcher.prefetch(urls)
 	}
 
 	private func _isLatest(_ generation: Int) -> Bool {
@@ -761,7 +755,9 @@ final class StoreCatalog: ObservableObject {
 	}
 
 	private static func _computeCatalog(from repositories: [ASRepository]) -> _Catalog {
-		var byKey: [String: StoreApp] = [:]
+		var rows: [StoreApp] = []
+		rows.reserveCapacity(repositories.reduce(0) { $0 + $1.apps.count })
+		var occurrences: [Int: Int] = [:]
 		var names = Set<String>()
 
 		for repository in repositories {
@@ -770,35 +766,33 @@ final class StoreCatalog: ObservableObject {
 			}
 			let featuredIDs = Set((repository.featuredApps ?? []).compactMap { $0 })
 
-			for app in repository.apps where app.currentDownloadUrl != nil {
+			for app in repository.apps {
+				guard app.name != nil || app.currentDownloadUrl != nil || app.id != nil else { continue }
+				// Only used for in-process SwiftUI identity. A repeated key increments
+				// its occurrence number and always appends another row, even on a hash collision.
+				var key = Hasher()
+				key.combine(repository.artworkScope ?? repository.id)
+				key.combine(app.artworkItemID)
+				key.combine(app.artworkBundleID ?? app.id)
+				key.combine(app.currentName)
+				key.combine(app.currentVersion)
+				key.combine(app.currentDownloadUrl)
+				let fingerprint = key.finalize()
+				let occurrence = occurrences[fingerprint, default: 0]
+				occurrences[fingerprint] = occurrence + 1
+
 				let isFeatured = app.id.map { featuredIDs.contains($0) } ?? false
-				let item = StoreApp(
+				rows.append(StoreApp(
 					source: repository,
 					app: app,
+					rowID: "\(fingerprint):\(occurrence)",
 					isFeatured: isFeatured,
 					classification: _classification(for: app)
-				)
-				// The same app can be listed by several sources: keep its newest release. Ofuq: it is the same
-				// app when the bundle ID and the name match. Some sources give one bundle ID to hundreds of
-				// different apps (291 apps of one source share "com.karbinstoree"), which all became one.
-				let key = (app.id ?? item.id) + "\u{1}" + StoreSearch.normalizedName(app.currentName)
-				if let existing = byKey[key] {
-					let newer = (item.date ?? .distantPast) > (existing.date ?? .distantPast)
-					var keep = newer ? item : existing
-					keep.isFeatured = existing.isFeatured || isFeatured
-					byKey[key] = keep
-				} else {
-					byKey[key] = item
-				}
+				))
 			}
 		}
 
-		// Two entries for one download link (the same file listed under two names) would share an `id`,
-		// which the lists use to tell rows apart: keep one.
-		var seenIDs = Set<String>()
-		let unique = byKey.values.filter { seenIDs.insert($0.id).inserted }
-
-		let sorted = unique.sorted { lhs, rhs in
+		rows.sort { lhs, rhs in
 			let left = lhs.date ?? .distantPast
 			let right = rhs.date ?? .distantPast
 			if left != right {
@@ -808,25 +802,24 @@ final class StoreCatalog: ObservableObject {
 		}
 
 		var catalog = _Catalog()
-		catalog.games = sorted.filter { $0.isGame }
-		catalog.nonGames = sorted.filter { !$0.isGame }
-		catalog.featured = sorted.filter { $0.isFeatured }
-		catalog.suggestions = Array(sorted.shuffled().prefix(15))
+		catalog.games = rows.filter { $0.isGame }
+		catalog.nonGames = rows.filter { !$0.isGame }
+		catalog.featured = rows.filter { $0.isFeatured }
+		catalog.suggestions = Array(rows.shuffled().prefix(15))
 		catalog.sourceNames = names.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
-		catalog.hasDownloadCounts = sorted.contains { $0.downloads != nil }
-		// Ofuq: the newest copy of each app only, the most downloaded well-known apps and games first
-		// (StoreRanking), then the sources' download counts or featured picks.
+		catalog.hasDownloadCounts = rows.contains { $0.downloads != nil }
+		// Rank every row, including older releases and matching listings from different feeds.
 		catalog.topApps = StoreRanking.arrange(
-			_top(StoreRanking.newestOnly(catalog.nonGames), hasDownloadCounts: catalog.hasDownloadCounts),
+			_top(catalog.nonGames, hasDownloadCounts: catalog.hasDownloadCounts),
 			by: StoreRanking.topApps
 		)
 		catalog.topGames = StoreRanking.arrange(
-			_top(StoreRanking.newestOnly(catalog.games), hasDownloadCounts: catalog.hasDownloadCounts),
+			_top(catalog.games, hasDownloadCounts: catalog.hasDownloadCounts),
 			by: StoreRanking.topGames
 		)
 
 		var byCategory: [StoreCategory: [StoreApp]] = [:]
-		for item in sorted {
+		for item in rows {
 			for category in item.categories {
 				byCategory[category, default: []].append(item)
 			}
@@ -837,7 +830,7 @@ final class StoreCatalog: ObservableObject {
 			browseByCategory[category] = StoreRanking.arrange(items, by: StoreRanking.order(for: category))
 		}
 		catalog.browseByCategory = browseByCategory
-		catalog.apps = sorted
+		catalog.apps = rows
 		return catalog
 	}
 }

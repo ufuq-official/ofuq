@@ -6,7 +6,30 @@
 //
 
 import CoreData
+import CryptoKit
 import AltSourceKit
+
+extension AltSource {
+	/// Keep the original source for synchronization. Store views only receive public metadata.
+	func presentation(of repository: ASRepository) -> ASRepository {
+		var result = repository
+		let scope = sourceURL?.absoluteString ?? objectID.uriRepresentation().absoluteString
+		result.artworkScope = Data(SHA256.hash(data: Data(scope.utf8))).base64EncodedString()
+		guard isBuiltIn else { return result }
+		result.isManaged = true
+		result.id = nil
+		result.name = nil
+		result.website = nil
+		result.iconURL = nil
+		result.headerURL = nil
+		result.news = nil
+		result.patreonURL = nil
+		result.userInfo = nil
+		result.description = nil
+		result.subtitle = nil
+		return result
+	}
+}
 
 // MARK: - Class extension: Sources
 extension Storage {
@@ -16,6 +39,10 @@ extension Storage {
 		return (try? context.fetch(request)) ?? []
 	}
 	
+	func getPersonalSources() -> [AltSource] {
+		getSources().filter { !$0.isBuiltIn }
+	}
+
 	func addSource(
 		_ url: URL,
 		name: String? = "Unknown",

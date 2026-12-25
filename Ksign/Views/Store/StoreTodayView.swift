@@ -12,6 +12,8 @@ struct StoreTodayView: View {
 	@ObservedObject private var _catalog = StoreCatalog.shared
 	/// Ofuq: large pictures between the apps, managed from GitHub (cards/ folder).
 	@ObservedObject private var _cards = StoreBanners.cards
+	/// Ofuq: what subscribers downloaded most this week (counted by ofuq-store.com).
+	@ObservedObject private var _weekTop = StoreTopWeek.shared
 	@State private var _destination: StoreDestination?
 
 	@FetchRequest(
@@ -30,6 +32,10 @@ struct StoreTodayView: View {
 			ScrollView {
 				LazyVStack(alignment: .leading, spacing: 26) {
 					_header
+					// Ofuq: apps with a newer version, hidden when everything is up to date.
+					StoreUpdatesBanner()
+					// Ofuq: unread messages from the owner, hidden when there are none.
+					StoreMessagesBanner()
 					// Ofuq: pictures managed from GitHub (banners/ folder), hidden when there are none.
 					StoreBannerCarousel()
 					_content
@@ -42,14 +48,18 @@ struct StoreTodayView: View {
 			.refreshable {
 				async let banners: Void = StoreBanners.shared.refresh(force: true)
 				async let cards: Void = StoreBanners.cards.refresh(force: true)
+				async let weekTop: Void = StoreTopWeek.shared.refresh(force: true)
 				await _catalog.refresh(_sources)
 				await banners
 				await cards
+				await weekTop
 			}
 			.task {
 				async let banners: Void = StoreBanners.shared.refresh()
+				async let weekTop: Void = StoreTopWeek.shared.refresh()
 				await StoreBanners.cards.refresh()
 				await banners
+				await weekTop
 			}
 			.toolbar(.hidden, for: .navigationBar)
 			.navigationDestination(for: StoreApp.self) { item in
@@ -84,14 +94,50 @@ struct StoreTodayView: View {
 
 	@ViewBuilder
 	private var _content: some View {
-		let stories = _catalog.todayStories
+		let week = Calendar(identifier: .iso8601).component(.weekOfYear, from: Date())
+		let candidates = _catalog.topGames.prefix(12)
+		let game = candidates.isEmpty ? nil : candidates[(week - 1) % candidates.count]
+		let stories = _catalog.todayStories.filter { $0.id != game?.id }
 		let cards = _cards.items
+
+		if let latest = _catalog.apps.first {
+			NavigationLink(value: StoreCollection.newest) {
+				HStack(spacing: 14) {
+					StoreAppIcon(app: latest.app, source: latest.source, isGame: latest.isGame, size: 60)
+					VStack(alignment: .leading, spacing: 4) {
+						Text(String.localized("New in Ofuq")).font(.title2.bold())
+						Text(latest.name).font(.subheadline).foregroundStyle(.secondary)
+					}
+					Spacer()
+					Image(systemName: "chevron.forward")
+				}
+				.padding(18)
+				.background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+			}
+			.buttonStyle(.plain)
+		}
+		if let game {
+			NavigationLink(value: game) {
+				StoreFeatureCard(item: game, height: 310, editorialTitle: .localized("Game of the Week"))
+			}
+			.buttonStyle(StoreCardButtonStyle())
+		}
+
+		// Ofuq: real downloads of the last 7 days, shown once there are enough to rank.
+		if _weekTop.items.count >= 3 {
+			_listCard(
+				caption: .localized("What Ofuq subscribers download"),
+				title: StoreCollection.weekTop.title,
+				collection: .weekTop,
+				items: Array(_weekTop.items.prefix(5))
+			)
+		}
 
 		if stories.isEmpty {
 			ForEach(cards) { card in
 				StorePictureCard(banner: card)
 			}
-			_placeholder
+			if _catalog.apps.isEmpty { _placeholder }
 		} else {
 			ForEach(Array(stories.enumerated()), id: \.element.id) { index, item in
 				NavigationLink(value: item) {
@@ -206,13 +252,7 @@ struct StoreTodayView: View {
 			.frame(maxWidth: .infinity)
 			.padding(.top, 60)
 		} else {
-			VStack(spacing: 14) {
-				ProgressView()
-				Text(String.localized("Loading apps… Pull down to try again."))
-					.font(.subheadline)
-					.foregroundStyle(.secondary)
-					.multilineTextAlignment(.center)
-			}
+			StoreLoadState { await _catalog.refresh(_sources) }
 			.frame(maxWidth: .infinity)
 			.padding(.top, 90)
 		}
@@ -232,9 +272,28 @@ struct StoreCardButtonStyle: ButtonStyle {
 struct StoreAppDetailView: View {
 	let item: StoreApp
 
+	@ObservedObject private var _favorites = OfuqFavorites.shared
+
 	var body: some View {
+		let isFavorite = _favorites.isFavorite(item.app)
+
 		SourceAppsDetailView(source: item.source, app: item.app)
 			.toolbar(.visible, for: .navigationBar)
 			.navigationBarTitleDisplayMode(.inline)
+			.toolbar {
+				ToolbarItem(placement: .topBarTrailing) {
+					Button {
+						UIImpactFeedbackGenerator(style: .light).impactOccurred()
+						_favorites.toggle(item.app)
+					} label: {
+						Image(systemName: isFavorite ? "heart.fill" : "heart")
+							.foregroundStyle(isFavorite ? Color.red : Color.accentColor)
+					}
+					.accessibilityLabel(Text(isFavorite ? String.localized("Remove from Favorites") : String.localized("Add to Favorites")))
+				}
+			}
+			.onAppear {
+				_favorites.markSeen(item.app)
+			}
 	}
 }

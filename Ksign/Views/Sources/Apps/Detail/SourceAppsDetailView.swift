@@ -35,17 +35,7 @@ struct SourceAppsDetailView: View {
 			
 			VStack(alignment: .leading, spacing: 10) {
 				HStack(spacing: 10) {
-					if let iconURL = app.iconURL {
-						LazyImage(request: .icon(iconURL, size: 111)) { state in
-							if let image = state.image {
-								image.appIconStyle(size: 111, isCircle: false)
-							} else {
-								standardIcon
-							}
-						}
-					} else {
-						standardIcon
-					}
+					StoreAppIcon(app: app, source: source, size: 111)
 
 					VStack(alignment: .leading, spacing: 2) {
 						Text(app.currentName)
@@ -77,30 +67,30 @@ struct SourceAppsDetailView: View {
                     Divider()
                 }
 				
-				if
-					let currentVer = app.currentVersion,
-					let whatsNewDesc = app.currentAppVersion?.localizedDescription
-				{
+				if let currentVer = app.currentVersion,
+				   app.currentAppVersion?.localizedDescription != nil || app.versions?.isEmpty == false {
 					NBSection(.localized("What's New")) {
-						AppVersionInfo(
-							version: currentVer,
-							date: app.currentDate?.date,
-							description: whatsNewDesc
-						)
-                        if let versions = app.versions {
-                            NavigationLink(
-                                destination: VersionHistoryView(app: app, versions: versions)
-                                    .navigationTitle(.localized("Version History"))
-                                    .navigationBarTitleDisplayMode(.large)
-                            ) {
-                                Text(.localized("Version History"))
-                            }
-                        }
+						if let whatsNewDesc = app.currentAppVersion?.localizedDescription {
+							AppVersionInfo(
+								version: currentVer,
+								date: app.currentDate?.date,
+								description: whatsNewDesc
+							)
+						}
+						// A source can offer previous releases without release notes.
+						if let versions = app.versions, !versions.isEmpty {
+							NavigationLink(
+								destination: VersionHistoryView(app: app, versions: versions, canCopyLinks: !source.isManaged)
+									.navigationTitle(.localized("Version History"))
+									.navigationBarTitleDisplayMode(.large)
+							) {
+								Text(.localized("Version History"))
+							}
+						}
 					}
-					
 					Divider()
 				}
-				
+
 				if let appDesc = app.localizedDescription {
 					NBSection(.localized("Description")) {
 						VStack(alignment: .leading, spacing: 2) {
@@ -122,8 +112,18 @@ struct SourceAppsDetailView: View {
 							_infoRow(title: .localized("Developer"), value: developer)
 						}
 						
-						if let size = app.size {
+						if let size = app.currentSize {
 							_infoRow(title: .localized("Size"), value: size.formattedByteCount)
+						}
+
+						// Ofuq: whether this iPhone's iOS can run the newest version.
+						if let minimum = app.currentMinOSVersion, minimum.majorVersion > 0 {
+							_infoRow(
+								title: .localized("Compatibility"),
+								value: Self._runsHere(minimum)
+									? String.localized("iOS %@ or later • Works on this iPhone", arguments: minimum.shortDescription)
+									: String.localized("Needs iOS %@ or later", arguments: minimum.shortDescription)
+							)
 						}
 						
                         if let category = app.category, !category.isEmpty {
@@ -194,12 +194,14 @@ struct SourceAppsDetailView: View {
 				systemImage: "square.and.arrow.up",
 				placement: .topBarTrailing
 			) {
-				let sharedString = """
-				\(app.currentName) - \(app.currentVersion ?? "0")
-				\(app.currentDescription ?? .localized("An awesome application"))
-				---
-				\(source.website?.absoluteString ?? source.name ?? "")
-				"""
+				var lines = [
+					"\(app.currentName) - \(app.currentVersion ?? "0")",
+					app.currentDescription ?? .localized("An awesome application")
+				]
+				if let attribution = source.website?.absoluteString ?? source.name {
+					lines.append(attribution)
+				}
+				let sharedString = lines.joined(separator: "\n")
 				UIActivityViewController.show(activityItems: [sharedString])
 			}
 		}
@@ -213,12 +215,8 @@ struct SourceAppsDetailView: View {
 		}
     }
 	
-	var standardIcon: some View {
-		Image("App_Unknown").appIconStyle(size: 111, isCircle: false)
-	}
-	
 	var standardHeader: some View {
-		Image("App_Unknown")
+		Image("LaunchLogo")
 			.resizable()
 			.aspectRatio(contentMode: .fill)
 			.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
@@ -232,21 +230,14 @@ extension SourceAppsDetailView {
 	@ViewBuilder
 	private func _header() -> some View {
 		ZStack {
-			if let iconURL = source.currentIconURL {
-				LazyImage(url: iconURL) { state in
-					if let image = state.image {
-						image.resizable()
-							.aspectRatio(contentMode: .fill)
-							.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
-							.clipped()
-					} else {
-						standardHeader
-					}
-				}
-			} else {
-				standardHeader
+			standardHeader
+			GeometryReader { proxy in
+				StoreAppIcon(app: app, source: source, size: max(proxy.size.width, proxy.size.height))
+					.frame(width: proxy.size.width, height: proxy.size.height)
+					.blur(radius: 16)
+					.clipped()
 			}
-			
+
 			NBVariableBlurView()
 				.rotationEffect(.degrees(-180))
 				.overlay(
@@ -286,11 +277,34 @@ extension SourceAppsDetailView {
 			pills.append(NBPillItem(title: version, icon: "tag", color: Color.accentColor))
 		}
 		
-		if let size = app.size {
+		if let size = app.currentSize {
 			pills.append(NBPillItem(title: size.formattedByteCount, icon: "archivebox", color: .secondary))
+		}
+
+		// Ofuq: an app that needs a newer iOS than this iPhone's would install and then not open.
+		if let minimum = app.currentMinOSVersion, minimum.majorVersion > 0 {
+			if Self._runsHere(minimum) {
+				pills.append(NBPillItem(title: .localized("Works on this iPhone"), icon: "checkmark.circle", color: .green))
+			} else {
+				pills.append(NBPillItem(
+					title: .localized("Needs iOS %@", arguments: minimum.shortDescription),
+					icon: "exclamationmark.triangle",
+					color: .orange
+				))
+			}
 		}
 		
 		return pills
+	}
+
+	/// Whether this iPhone's iOS is `minimum` or later.
+	static func _runsHere(_ minimum: OSVersion) -> Bool {
+		let running = ProcessInfo.processInfo.operatingSystemVersion
+		return minimum.isSatisfied(
+			byMajor: running.majorVersion,
+			minor: running.minorVersion,
+			patch: running.patchVersion
+		)
 	}
 	
 	@ViewBuilder

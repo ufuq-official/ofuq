@@ -14,11 +14,14 @@ struct VersionHistoryView: View {
 	
     let app: ASRepository.App
     let versions: [ASRepository.App.Version]
+    /// Ofuq: false for the sources Ofuq manages, whose download links stay private.
+    var canCopyLinks = true
     
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 12) {
-                ForEach(versions) { version in
+                ForEach(versions.indices, id: \.self) { index in
+                    let version = versions[index]
                     AppVersionInfo(
                         version: version.version,
                         date: version.date?.date,
@@ -38,10 +41,12 @@ struct VersionHistoryView: View {
                                 Label(version.version, systemImage: "arrow.down")
                             }
                             
-                            Button {
-                                UIPasteboard.general.string = downloadURL.absoluteString
-                            } label: {
-                                Label(.localized("Copy Download URL"), systemImage: "doc.on.clipboard")
+                            if canCopyLinks {
+                                Button {
+                                    UIPasteboard.general.string = downloadURL.absoluteString
+                                } label: {
+                                    Label(.localized("Copy Download URL"), systemImage: "doc.on.clipboard")
+                                }
                             }
                         }
                     }

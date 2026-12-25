@@ -32,6 +32,11 @@ public struct ASRepository: Sendable, Decodable, Hashable, Identifiable {
     public var userInfo: UserInfo?
 
     // apps, news etc.
+    /// Opaque local cache namespace. It is never shown or sent to an artwork provider.
+    public var artworkScope: String?
+    /// Ofuq: a source the app manages (added by Ofuq, not by the user). Its links and identity stay hidden.
+    /// Never read from the source file.
+    public var isManaged = false
     public var apps: [App]
     public var featuredApps: [App.ID]?
     public var news: [News]?
@@ -138,6 +143,16 @@ extension ASRepository {
         
         public var id: String?
         public var name: String?
+        public var alternateNames: [String] = []
+        public var artworkBundleID: String?
+        public var artworkItemID: String?
+        public var artworkStoreID: Int64?
+        public var artworkPlatform: String?
+        // URL objects retain a parsed representation. Keep the source strings until a row
+        // actually appears, especially for feeds with tens of thousands of entries.
+        private var originalArtwork: String?
+        private var otherArtwork: [String] = []
+        public var alternateIconURLs: [URL] { otherArtwork.compactMap(URL.asLenient) }
 
         public var subtitle: String?
         public var description: String?
@@ -156,7 +171,10 @@ extension ASRepository {
 
         public var localizedDescription: String?
 
-        public var iconURL: URL?
+        public var iconURL: URL? {
+            get { originalArtwork.flatMap(URL.asLenient) }
+            set { originalArtwork = newValue?.absoluteString }
+        }
 
         public var tintColor: Color?
 
@@ -179,6 +197,12 @@ extension ASRepository {
         public var downloads: Int?
 
         public var marketplaceID: String?
+
+        /// Ofuq: the lowest iOS the app runs on, when the source gives it for the app (`minOSVersion`).
+        public var minOSVersion: OSVersion?
+
+        /// Ofuq: SHA-256 of the file (hex), when the source gives it: the download is checked against it.
+        public var sha256: String?
 
         public struct Screenshots: Decodable, Hashable, Sendable {
             public var iPhone: [URL]?
@@ -245,7 +269,22 @@ extension ASRepository {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             // Ofuq: a malformed optional field is left out instead of rejecting the app (and so the source).
             self.id = container.lenientString(forKey: .id)
-            self.name = container.lenientString(forKey: .name)
+            let hasIPAField = container.contains(.ipaUrl)
+            if hasIPAField, id?.isEmpty != false,
+               let bundle = container.lenientString(forKey: .bundleId)?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !bundle.isEmpty {
+                self.id = bundle
+            }
+            // Some feeds supply translated titles alongside (or instead of) a plain name.
+            let titles = container.lenient([String: String].self, forKey: .name) ?? [:]
+            let localized = container.lenient([String: String].self, forKey: .localizedNames) ?? [:]
+            let translations = titles.merging(localized) { first, _ in first }
+            let orderedNames = translations.keys.sorted().compactMap { translations[$0] }
+            let candidates = [container.lenientString(forKey: .name), translations["en"], translations["ar"]]
+            self.alternateNames = orderedNames + (container.lossyArray(String.self, forKey: .aliases) ?? [])
+            self.name = (candidates.compactMap { $0 } + self.alternateNames).first {
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
 
             self.subtitle = container.lenientString(forKey: .subtitle)
             self.description = container.lenientString(forKey: .description)
@@ -265,7 +304,39 @@ extension ASRepository {
 
             self.localizedDescription = container.lenientString(forKey: .localizedDescription)
 
-            self.iconURL = container.lenientURL(forKey: .iconURL)
+            // JOM puts the current release on the app itself. Keep it at index zero
+            // so previousVersions can never silently replace the current download.
+            if hasIPAField {
+                downloadURL = downloadURL ?? container.ipaDownloadURL(forKey: .ipaUrl)
+                localizedDescription = localizedDescription ?? container.lenientString(forKey: .note)
+                versionDate = versionDate ?? container.lenient(DateParsed.self, forKey: .updatedAt)
+                    ?? container.lenient(DateParsed.self, forKey: .addedAt)
+                if versions?.isEmpty != false, let latestURL = downloadURL,
+                   let previous = container.lossyArray(Version.self, forKey: .previousVersions),
+                   !previous.isEmpty, var current = try? Version(from: decoder) {
+                    current.downloadURL = latestURL
+                    current.date = versionDate
+                    versions = [current] + previous
+                }
+            }
+
+            // Keep the supplied link intact. Resolution and cache decisions belong to the UI.
+            for key in [CodingKeys.iconURL, .iconUrl, .icon, .artworkURL, .artworkUrl, .artworkUrl512, .artworkUrl100, .artworkUrl60] where container.contains(key) {
+                guard let text = container.lenientString(forKey: key), !text.isEmpty, text.utf8.count <= 4096 else { continue }
+                if originalArtwork == nil { originalArtwork = text }
+                else if originalArtwork != text && !otherArtwork.contains(text) { otherArtwork.append(text) }
+            }
+            self.artworkBundleID = id ?? container.lenientString(forKey: .bundleId)
+            self.artworkItemID = container.lenientString(forKey: .sourceItemID)
+                ?? container.lenient(Int64.self, forKey: .sourceItemID).map(String.init)
+            self.artworkPlatform = container.lenientString(forKey: .platform)
+                ?? container.lenientString(forKey: .console)
+            for key in [CodingKeys.appStoreID, .appStoreId, .trackId, .itunesId] where container.contains(key) {
+                if let value = container.lenient(Int64.self, forKey: key) ?? container.lenientString(forKey: key).flatMap(Int64.init), value > 0 {
+                    artworkStoreID = value
+                    break
+                }
+            }
 
             self.tintColor = container.lenient(Color.self, forKey: .tintColor)
 
@@ -273,6 +344,14 @@ extension ASRepository {
                 (try? container.decodeIfPresent(Int64.self, forKey: .size))
                 ?? (try? container.decodeIfPresent(String.self, forKey: .size))
                 .flatMap { Int64($0) }
+
+            if hasIPAField, size == nil, let text = container.lenientString(forKey: .size) {
+                let parts = text.split(whereSeparator: { $0.isWhitespace })
+                if parts.count == 2, parts[1].uppercased() == "MB",
+                   let mb = Double(parts[0]), mb.isFinite, mb >= 0 {
+                    size = Int64(exactly: (mb * 1_000_000).rounded())
+                }
+            }
 
             self.category = container.lenientString(forKey: .category)
 
@@ -292,6 +371,9 @@ extension ASRepository {
                 in: container,
                 keys: [.downloads, .downloadCount, .downloadsCount]
             )
+
+            self.minOSVersion = container.lenient(OSVersion.self, forKey: .minOSVersion)
+            self.sha256 = Self._hexDigest(container.lenientString(forKey: .sha256))
 
             if
                 let marketplaceID = container.lenientString(forKey: .marketplaceID),
@@ -345,7 +427,11 @@ extension ASRepository {
 
         public enum CodingKeys: String, CodingKey {
             case id = "bundleIdentifier"
-            case name, subtitle, description
+            case name, subtitle, description, localizedNames, aliases
+            case iconUrl, icon, artworkURL, artworkUrl, artworkUrl512, artworkUrl100, artworkUrl60
+            case bundleId, platform, console, appStoreID, appStoreId, trackId, itunesId
+            case sourceItemID = "id"
+            case ipaUrl, previousVersions, note, updatedAt, addedAt
             case developer = "developerName"
             case versions, version, versionDate, versionDescription, downloadURL,
                 localizedDescription, iconURL, tintColor, size, category, beta
@@ -353,6 +439,15 @@ extension ASRepository {
             case screenshots, screenshotURLs
             case marketplaceID
             case downloads, downloadCount, downloadsCount
+            case minOSVersion, sha256
+        }
+
+        /// A SHA-256 written as 64 hex characters (any case), lowercased; anything else is ignored.
+        static func _hexDigest(_ text: String?) -> String? {
+            guard let text else { return nil }
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard trimmed.count == 64, trimmed.allSatisfy({ $0.isHexDigit }) else { return nil }
+            return trimmed
         }
 
         /// Reads a count written as a number or as a string such as "12,345".
@@ -375,7 +470,9 @@ extension ASRepository {
         }
         
         public var currentAppVersion: Version? {
-            versions?.first
+            if let first = versions?.first, first.downloadURL != nil { return first }
+            if downloadURL != nil { return version == nil ? versions?.first : nil }
+            return versions?.first(where: { $0.downloadURL != nil }) ?? versions?.first
         }
         
         public var currentName: String {
@@ -406,6 +503,37 @@ extension ASRepository {
             subtitle ?? localizedDescription
         }
 
+        /// Ofuq: the build number of the newest version, when the source gives it.
+        public var currentBuild: String? {
+            currentAppVersion?.build
+        }
+
+        /// Ofuq: the size of the newest version's file, in bytes.
+        public var currentSize: Int64? {
+            if let size = currentAppVersion?.size, size > 0 {
+                return Int64(size)
+            }
+            return size
+        }
+
+        /// Ofuq: the lowest iOS the newest version runs on.
+        public var currentMinOSVersion: OSVersion? {
+            currentAppVersion?.minOSVersion ?? minOSVersion
+        }
+
+        /// Ofuq: SHA-256 (lowercase hex) of the newest version's file, when the source gives it.
+        public var currentSHA256: String? {
+            guard let version = currentAppVersion else { return sha256 }
+            if let digest = version.sha256 { return digest }
+            // The app's own digest only when it is about the same file.
+            return version.downloadURL == nil || version.downloadURL == downloadURL ? sha256 : nil
+        }
+
+        /// Ofuq: "What's New" of the newest version.
+        public var currentWhatsNew: String? {
+            currentAppVersion?.localizedDescription ?? versionDescription
+        }
+
         /// Screenshots from either key: the older `screenshotURLs` list or the newer `screenshots`.
         public var allScreenshotURLs: [URL]? {
             if let urls = screenshotURLs, !urls.isEmpty { return urls }
@@ -428,6 +556,8 @@ extension ASRepository {
             public var downloadURL: URL?
             public var size: UInt?
             public var minOSVersion: OSVersion?
+            /// Ofuq: SHA-256 (lowercase hex) of this version's file, when the source gives it.
+            public var sha256: String?
 
             public init(from decoder: any Decoder) throws {
                 let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -436,11 +566,13 @@ extension ASRepository {
                 self.date = container.lenient(DateParsed.self, forKey: .date)
                 self.localizedDescription = container.lenientString(forKey: .localizedDescription)
                 self.downloadURL = container.lenientURL(forKey: .downloadURL)
+                    ?? container.ipaDownloadURL(forKey: .ipaUrl)
                 self.size =
                     (try? container.decodeIfPresent(UInt.self, forKey: .size))
                     ?? (try? container.decodeIfPresent(String.self, forKey: .size))
                     .flatMap { UInt($0) }
                 self.minOSVersion = container.lenient(OSVersion.self, forKey: .minOSVersion)
+                self.sha256 = App._hexDigest(container.lenientString(forKey: .sha256))
             }
 
             static public func < (lhs: Self, rhs: Self) -> Bool {
@@ -451,7 +583,7 @@ extension ASRepository {
             public enum CodingKeys: String, CodingKey {
                 case version
                 case build = "buildVersion"
-                case date, localizedDescription, downloadURL, size, minOSVersion
+                case date, localizedDescription, downloadURL, ipaUrl, size, minOSVersion, sha256
             }
         }
     }
@@ -809,6 +941,23 @@ public struct DateParsed: Codable, Equatable, Hashable, Comparable, Sendable {
 public struct OSVersion: Decodable, Hashable, CustomStringConvertible, Sendable {
     public var description: String {
         return "\(majorVersion).\(minorVersion).\(patchVersion)"
+    }
+
+    /// Ofuq: "16.4" instead of "16.4.0", "17" instead of "17.0.0".
+    public var shortDescription: String {
+        if patchVersion > 0 { return description }
+        if minorVersion > 0 { return "\(majorVersion).\(minorVersion)" }
+        return "\(majorVersion)"
+    }
+
+    /// Ofuq: whether a device running `major.minor.patch` can run an app that needs this version.
+    public func isSatisfied(byMajor major: Int, minor: Int, patch: Int) -> Bool {
+        let mine = [Int(majorVersion), Int(minorVersion), Int(patchVersion)]
+        let device = [major, minor, patch]
+        for index in 0..<3 where mine[index] != device[index] {
+            return device[index] > mine[index]
+        }
+        return true
     }
 
     public var majorVersion: UInt

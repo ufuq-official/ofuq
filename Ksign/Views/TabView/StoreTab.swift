@@ -2,8 +2,8 @@
 //  StoreTab.swift
 //  Ofuq
 //
-//  The tabs of the store layout: Today, Apps, Sources, Games and Search.
-//  The other screens (Library, Downloads, Files, Certificates, Settings) open from the
+//  The tabs of the store layout: Today, Apps, Games and Search.
+//  The other screens (My Sources, Library, Downloads, Files, Certificates, Settings) open from the
 //  account button, and show in the sidebar on iPad.
 //
 
@@ -24,9 +24,9 @@ enum StoreTab: String, Hashable, CaseIterable {
 	case settings
 
 	/// The tabs of the tab bar, before Search.
-	static let mainTabs: [StoreTab] = [.today, .apps, .sources, .games]
+	static let mainTabs: [StoreTab] = [.today, .apps, .games]
 	/// The tabs only shown in the iPad sidebar.
-	static let moreTabs: [StoreTab] = [.library, .downloads, .files, .certificates, .settings]
+	static let moreTabs: [StoreTab] = [.sources, .library, .downloads, .files, .certificates, .settings]
 
 	var title: String {
 		switch self {
@@ -76,11 +76,14 @@ enum StoreTab: String, Hashable, CaseIterable {
 }
 
 // MARK: - Root
-/// Loads the sources once for every tab, and shows the install sheet of a one tap install.
+/// Loads the sources once for every tab, and shows the install sheet of a one tap install,
+/// the updates window (see OfuqUpdates) and the messages from the owner (see OfuqMessages).
 struct StoreRootModifier: ViewModifier {
 	let sources: FetchedResults<AltSource>
 
 	@ObservedObject private var _installer = StoreInstaller.shared
+	@ObservedObject private var _updates = OfuqUpdates.shared
+	@ObservedObject private var _messages = OfuqMessages.shared
 
 	func body(content: Content) -> some View {
 		content
@@ -91,6 +94,23 @@ struct StoreRootModifier: ViewModifier {
 				InstallPreviewView(app: app.base)
 					.presentationDetents([.height(200)])
 					.presentationDragIndicator(.visible)
+			}
+			// Its own view: one view can't present two sheets.
+			.background {
+				Color.clear
+					.sheet(isPresented: $_updates.isPresentingWindow) {
+						StoreUpdatesSheet()
+							.presentationDetents([.large])
+							.presentationDragIndicator(.visible)
+					}
+			}
+			// Messages from the owner (see OfuqMessages).
+			.background {
+				Color.clear
+					.sheet(isPresented: $_messages.isPresentingInbox) {
+						OfuqMessagesView()
+							.presentationDragIndicator(.visible)
+					}
 			}
 	}
 }

@@ -24,6 +24,10 @@ enum RemoteSources {
 	/// Links this sync added that the user removed since: not added again.
 	private static let _dismissedKey = "ofuq.remoteSources.dismissed"
 
+	static var previouslyAdded: [String] {
+		UserDefaults.standard.stringArray(forKey: _addedKey) ?? []
+	}
+
 	private static var _isSyncing = false
 
 	/// Reads the list on GitHub and updates the app's sources. Quiet: a failure only means trying again later.
@@ -111,6 +115,7 @@ enum RemoteSources {
 			FR.handleSource(
 				link,
 				silent: true,
+				isBuiltIn: true,
 				onDuplicate: {
 					// The same source is already in the app under another link: do not download it every launch.
 					_remember(link, in: _dismissedKey)

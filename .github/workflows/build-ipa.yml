@@ -29,6 +29,31 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      # Ofuq 2 trusts only answers signed by ofuq-store.com (Ksign/Backend/Ofuq/OfuqSignature.swift). A build
+      # without the site's public key could never be activated, so it stops here.
+      - name: Check the site's signing key
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import base64, re, sys
+          path = "Ksign/Backend/Ofuq/OfuqSignature.swift"
+          text = open(path, encoding="utf-8").read()
+          start = text.index("[", text.index("=", text.index("static let publicKeys")))
+          block = text[start:text.index("]", start)]
+          keys = re.findall(r'"([^"]*)"', block)
+          good = []
+          for key in keys:
+              try:
+                  if len(base64.b64decode(key, validate=True)) == 32:
+                      good.append(key)
+              except Exception:
+                  pass
+          if not good or len(good) != len(keys):
+              print(f"::error file={path}::The public key of ofuq-store.com (https://ofuq-store.com/api/app/key) is not built in.")
+              sys.exit(1)
+          print(f"{len(good)} signing key(s) built in.")
+          PY
+
       # The source ZIP from GitHub does not contain git submodules, so these two folders are empty.
       # Fetch them at the exact commits Ksign v1.6 uses.
       - name: Fetch Zsign and IDeviceKit
@@ -267,6 +292,26 @@ jobs:
       # attached inside a password-protected 7z (AES-256, file names hidden too), with the password kept
       # in the repository secret IPA_ARCHIVE_PASSWORD (Settings > Secrets and variables > Actions).
       # Without that secret the IPA is built but not attached at all. Open the 7z with 7-Zip on Windows.
+      # The fingerprint of the IPA inside the protected 7z, readable without the password (run summary and
+      # annotations). The Windows signer of Ofuq pins it, so it signs only this exact build.
+      - name: Record the IPA fingerprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          ipa=$(ls packages/*.ipa | head -n 1)
+          sum=$(shasum -a 256 "$ipa" | cut -d' ' -f1)
+          info=$(mktemp -d)
+          unzip -q -o "$ipa" 'Payload/*.app/Info.plist' -d "$info"
+          plist=$(ls "$info"/Payload/*.app/Info.plist | head -n 1)
+          version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist")
+          build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$plist")
+          echo "::notice title=Ofuq.ipa SHA-256::$sum (version $version, build $build, $(stat -f%z "$ipa") bytes)"
+          {
+            echo "## Ofuq.ipa"
+            echo "- Version: $version ($build)"
+            echo "- SHA-256: \`$sum\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Protect IPA with a password
         id: protect
         shell: bash
